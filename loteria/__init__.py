@@ -1,0 +1,888 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Lotería · Code por Hombrelobo
+"""Lotería: mis números de la lotería de Navidad, con quién los comparto y lo que me comparten a mí."""
+import csv
+import hmac
+import io
+import os
+import re
+import secrets
+import uuid
+from datetime import date, datetime
+from functools import wraps
+from urllib.parse import quote
+
+from flask import (Flask, Response, abort, flash, g, redirect, render_template, request,
+                   send_from_directory, session, url_for)
+
+from . import copias
+from . import db as D
+from . import telegram
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = "https://github.com/hombrelobo2/loteria"
+FOTO_EXT = {"jpg", "jpeg", "png", "webp", "gif", "heic", "heif"}
+FRASE_BORRAR = "BORRAR SORTEO"
+ESTADOS_EXTRA = {"pendiente": "pendiente", "tocado": "¡tocado!", "no": "no tocó"}
+
+
+def version():
+    """('1.0.0', '04241ac'). Lee VERSION y el commit desde .git sin ejecutar git."""
+    try:
+        num = open(os.path.join(RAIZ, "VERSION")).read().strip()
+    except OSError:
+        num = "?"
+    commit = ""
+    try:
+        git = os.path.join(RAIZ, ".git")
+        head = open(os.path.join(git, "HEAD")).read().strip()
+        if head.startswith("ref: "):
+            ref = head[5:]
+            ruta = os.path.join(git, ref)
+            if os.path.exists(ruta):
+                commit = open(ruta).read().strip()
+            else:
+                for linea in open(os.path.join(git, "packed-refs")):
+                    if linea.strip().endswith(" " + ref):
+                        commit = linea.split()[0]
+        else:
+            commit = head
+    except OSError:
+        commit = os.environ.get("LOTERIA_COMMIT", "")   # en Docker no hay .git: lo pasa la imagen
+    return num, commit[:7]
+
+
+def euros(cent, signo=False):
+    """1234 -> '12,34 €'; 2000 -> '20 €' (sin decimales si son redondos)."""
+    cent = int(cent or 0)
+    s = "-" if cent < 0 else ("+" if signo and cent > 0 else "")
+    e, c = divmod(abs(cent), 100)
+    miles = f"{e:,}".replace(",", ".")
+    return f"{s}{miles} €" if c == 0 else f"{s}{miles},{c:02d} €"
+
+
+def a_cent(texto):
+    """'12,5' / '12.50' / '12' / '1.000' -> céntimos. None si no es válido."""
+    t = (texto or "").strip().replace("€", "").replace(" ", "")
+    if not t:
+        return 0
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"\d{1,3}(\.\d{3})+", t):      # «1.000» = mil
+        t = t.replace(".", "")
+    try:
+        v = round(float(t) * 100)
+    except ValueError:
+        return None
+    return v if v >= 0 else None
+
+
+def numero_valido(texto):
+    """'7345' -> '07345'. None si no son de 1 a 5 cifras."""
+    t = re.sub(r"\s", "", texto or "")
+    return t.zfill(5) if re.fullmatch(r"\d{1,5}", t) else None
+
+
+def telefono_wa(tel):
+    """'600 11 22 33' / '+34 600...' / '0034...' -> '34600112233' (formato de wa.me). '' si no vale."""
+    d = re.sub(r"\D", "", tel or "")
+    if d.startswith("00"):
+        d = d[2:]
+    if len(d) == 9 and d[0] in "6789":      # número español sin prefijo
+        d = "34" + d
+    return d if 10 <= len(d) <= 15 else ""
+
+
+def limpiar_telefono(tel):
+    return " ".join((tel or "").split())[:20]
+
+
+def limpiar(texto, limite=120):
+    return " ".join((texto or "").split())[:limite]
+
+
+def limpiar_texto(texto, limite=400):
+    lineas = [" ".join(l.split()) for l in (texto or "").replace("\r", "").split("\n")]
+    return "\n".join(l for l in lineas if l)[:limite]
+
+
+def nombre_corto(nombre):
+    return (nombre or "").split(" ")[0]
+
+
+def decimos_txt(importe_cent, precio_cent):
+    """Cuántos décimos son, en palabras: '1 décimo', '2 décimos', 'medio décimo', '¼ de décimo'."""
+    if not precio_cent or not importe_cent:
+        return ""
+    if importe_cent % precio_cent == 0:
+        n = importe_cent // precio_cent
+        return f"{n} décimo" + ("s" if n != 1 else "")
+    for frac, txt in ((2, "medio décimo"), (4, "¼ de décimo")):
+        if importe_cent * frac == precio_cent:
+            return txt
+    return f"{importe_cent / precio_cent:.2f}".replace(".", ",") + " décimos"
+
+
+def create_app(test_config=None):
+    app = Flask(__name__)
+    app.config.update(
+        DATA_DIR=os.environ.get("LOTERIA_DATA", os.path.join(os.getcwd(), "data")),
+        SECRET_KEY=os.environ.get("LOTERIA_SECRET_KEY") or secrets.token_hex(32),
+        PASSWORD=os.environ.get("LOTERIA_ADMIN_PASSWORD", ""),
+        MAX_CONTENT_LENGTH=25 * 1024 * 1024,
+        SESSION_COOKIE_NAME="loteria_sesion",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("LOTERIA_COOKIE_SECURE", "0") == "1",
+        PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 90,      # el móvil se queda dentro tres meses
+    )
+    if test_config:
+        app.config.update(test_config)
+
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+    D.init_db(app)
+    app.teardown_appcontext(D.close_db)
+    app.config["VERSION"], app.config["COMMIT"] = version()
+    app.jinja_env.globals.update(version=app.config["VERSION"], commit=app.config["COMMIT"], repo=REPO,
+                                 telefono_wa=telefono_wa, nombre_corto=nombre_corto, ESTADOS_EXTRA=ESTADOS_EXTRA,
+                                 decimos_txt=decimos_txt)
+    app.jinja_env.filters["euros"] = euros
+    app.jinja_env.filters["euros_input"] = lambda c: (euros(c)[:-2] if c else "")
+    app.jinja_env.filters["fecha"] = lambda t: (f"{t[8:10]}/{t[5:7]}/{t[:4]}" if t and len(t) >= 10 and t[4] == "-"
+                                                else (t or ""))
+
+    # ---------------------------------------------------------------- utilidades
+    def csrf_token():
+        if "_csrf" not in session:
+            session["_csrf"] = secrets.token_urlsafe(24)
+        return session["_csrf"]
+
+    app.jinja_env.globals["csrf_token"] = csrf_token
+
+    @app.before_request
+    def comprobar():
+        if request.method == "POST":
+            enviado = request.form.get("_csrf", "")
+            if not enviado or not hmac.compare_digest(enviado, session.get("_csrf", "")):
+                abort(400, "La sesión ha caducado. Vuelve atrás, recarga la página e inténtalo de nuevo.")
+        if request.endpoint not in ("login", "static") and not session.get("dentro"):
+            return redirect(url_for("login", siguiente=request.path))
+
+    @app.after_request
+    def sin_cache(resp):
+        if request.endpoint != "static":
+            resp.headers["Cache-Control"] = "no-store, max-age=0"
+            resp.headers["Referrer-Policy"] = "no-referrer"
+        return resp
+
+    def aj():
+        if "aj" not in g:
+            g.aj = D.ajustes()
+        return g.aj
+
+    def sorteo():
+        if "sorteo" not in g:
+            g.sorteo = D.sorteo_activo()
+        return g.sorteo
+
+    @app.context_processor
+    def comunes():
+        if not session.get("dentro"):
+            return {"aj": aj(), "dentro": False}
+        return {"aj": aj(), "dentro": True, "sorteo": sorteo()}
+
+    def volver(defecto):
+        """Redirección a la página de la que venía el formulario (solo rutas locales)."""
+        v = request.form.get("volver", "")
+        return redirect(v if v.startswith("/") and not v.startswith("//") else defecto)
+
+    # ---------------------------------------------------------------- fotos de resguardos
+    def carpeta():
+        return os.path.join(app.config["DATA_DIR"], "resguardos")
+
+    def guardar_foto(fichero):
+        """Guarda la foto reducida a 1600 px en JPEG (o el PDF tal cual). Devuelve el nombre, None si no hay
+        archivo o False si no vale."""
+        if not fichero or not fichero.filename:
+            return None
+        ext = fichero.filename.rsplit(".", 1)[-1].lower() if "." in fichero.filename else ""
+        if ext == "pdf":
+            datos = fichero.read()
+            if not datos.startswith(b"%PDF"):
+                flash("Ese PDF no se puede leer.", "error")
+                return False
+            nombre = f"{uuid.uuid4().hex}.pdf"
+            with open(os.path.join(carpeta(), nombre), "wb") as f:
+                f.write(datos)
+            return nombre
+        if ext and ext not in FOTO_EXT:
+            flash("Formato no admitido: usa una foto (JPG, PNG, WEBP) o un PDF.", "error")
+            return False
+        from PIL import Image, ImageOps
+        try:
+            img = Image.open(fichero.stream)
+            img = ImageOps.exif_transpose(img)
+            img.thumbnail((1600, 1600))
+            if img.mode not in ("RGB", "L"):
+                fondo = Image.new("RGB", img.size, (255, 255, 255))
+                fondo.paste(img, mask=img.convert("RGBA").split()[-1])
+                img = fondo
+            nombre = f"{uuid.uuid4().hex}.jpg"
+            img.convert("RGB").save(os.path.join(carpeta(), nombre), "JPEG", quality=85, optimize=True)
+            return nombre
+        except Exception:
+            flash("No se pudo leer la foto. Prueba con otra en JPG o PNG (en el iPhone: «Más compatible» "
+                  "en Ajustes > Cámara > Formatos).", "error")
+            return False
+
+    def borrar_foto(nombre):
+        if nombre:
+            ruta = os.path.join(carpeta(), os.path.basename(nombre))
+            if os.path.exists(ruta):
+                os.remove(ruta)
+
+    @app.get("/resguardos/<nombre>")
+    def foto(nombre):
+        if not copias.NOMBRE_FOTO.match(nombre):
+            abort(404)
+        return send_from_directory(carpeta(), nombre, download_name=request.args.get("como") or None,
+                                   as_attachment=bool(request.args.get("como")))
+
+    def nombre_descarga(numero, quien, foto_):
+        ext = foto_.rsplit(".", 1)[-1]
+        base = re.sub(r"[^A-Za-z0-9]+", "-", f"loteria-{numero}-{quien}").strip("-").lower()
+        return f"{base}.{ext}"
+
+    app.jinja_env.globals["nombre_descarga"] = nombre_descarga
+
+    # ---------------------------------------------------------------- WhatsApp
+    def wa(telefono, texto):
+        num = telefono_wa(telefono)
+        return f"https://wa.me/{num}?text={quote(texto)}" if num else ""
+
+    def texto_reparto(b, r, premio=False):
+        s = sorteo()
+        lineas = [f"🎄 *{aj()['titulo']} · {s['nombre']}*", ""]
+        if premio:
+            lineas += [f"🎉 Hola {nombre_corto(r['nombre'])}, ¡el *{b['numero']}* tiene premio!",
+                       f"Ha salido con {euros(b['premio_decimo_cent'])} por décimo.",
+                       f"Tú juegas {euros(r['importe_cent'])}, así que te corresponden *{euros(r['premio_cent'])}*"
+                       + (f" ({euros(r['premio_neto_cent'])} después de Hacienda)." if r["premio_neto_cent"] != r["premio_cent"] else ".")]
+            if r["premio_pagado"]:
+                lineas.append("✅ Ya te lo he pagado.")
+        else:
+            dec = decimos_txt(r["importe_cent"], s["precio_decimo_cent"])
+            lineas += [f"Hola {nombre_corto(r['nombre'])}, te confirmo tu participación:",
+                       f"🎟️ Número *{b['numero']}*",
+                       f"💶 Juegas *{euros(r['importe_cent'])}*" + (f" ({dec})" if dec and "," not in dec else "")]
+            if b["origen"]:
+                lineas.append(f"🏪 {b['origen']}")
+            if b["premio_extra"]:
+                lineas.append(f"🧺 Además entra en: {b['premio_extra']}")
+            lineas.append("✅ Pagado. ¡Gracias!" if r["pagado"] else f"⏳ Pendiente de pago: {euros(r['importe_cent'])}")
+            if b["foto"]:
+                lineas.append("📷 Te mando la foto del décimo.")
+            lineas += ["", "¡Mucha suerte! 🍀"]
+        return "\n".join(lineas)
+
+    def texto_compartido(c):
+        s = sorteo()
+        hola = f"Hola {nombre_corto(c['nombre'])}"
+        if c["premio_cent"] and not c["cobrado"]:
+            return (f"🎉 {hola}, ¡el *{c['numero']}* tiene premio! ({s['nombre']})\n"
+                    f"Yo juego {euros(c['importe_cent'])}, así que me corresponden *{euros(c['premio_cent'])}*"
+                    + (f" ({euros(c['premio_neto_cent'])} después de Hacienda). " if c["premio_neto_cent"] != c["premio_cent"] else ". ")
+                    + 
+                    f"¿Cuándo nos vemos para cobrarlo?")
+        if not c["pagado"]:
+            return (f"{hola}, te debo {euros(c['importe_cent'])} del *{c['numero']}* ({s['nombre']}). "
+                    f"¿Cómo te lo paso?" + ("" if c["foto"] else " Y si puedes, mándame foto del resguardo. ¡Gracias!"))
+        if not c["foto"]:
+            return (f"{hola}, ¿me mandas foto del resguardo del *{c['numero']}* ({s['nombre']})? "
+                    f"Juego {euros(c['importe_cent'])}. ¡Gracias!")
+        return f"{hola}, sobre el *{c['numero']}* ({s['nombre']}): "
+
+    # ---------------------------------------------------------------- entrar
+    @app.route("/entrar", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            clave = app.config["PASSWORD"]
+            dada = request.form.get("clave", "")
+            if clave and hmac.compare_digest(dada.encode(), clave.encode()):
+                session.clear()
+                session["dentro"] = True
+                session.permanent = True
+                sig = request.args.get("siguiente", "")
+                return redirect(sig if sig.startswith("/") and not sig.startswith("//") else url_for("inicio"))
+            flash("Contraseña incorrecta." if clave else
+                  "No hay contraseña configurada (LOTERIA_ADMIN_PASSWORD).", "error")
+        return render_template("login.html")
+
+    @app.get("/salir")
+    def salir():
+        session.clear()
+        return redirect(url_for("login"))
+
+    # ---------------------------------------------------------------- resumen
+    @app.get("/")
+    def inicio():
+        s = sorteo()
+        r = D.resumen(s)
+        dias = None
+        try:
+            dias = (date.fromisoformat(s["fecha"]) - date.today()).days
+        except (TypeError, ValueError):
+            pass
+        bs = D.billetes(s)
+        cs = D.compartidos(s)
+        return render_template("inicio.html", r=r, dias=dias,
+                               me_deben=[(b, x) for b in bs for x in b["repartos"] if not x["pagado"]],
+                               sin_enviar=[(b, x) for b in bs for x in b["repartos"] if not x["enviado"]],
+                               debo=[c for c in cs if not c["pagado"]])
+
+    # ---------------------------------------------------------------- A) mis números
+    def billete_o_404(bid):
+        for b in D.billetes(sorteo()):
+            if b["id"] == bid:
+                return b
+        abort(404, "Ese número no existe (o es de otro sorteo).")
+
+    @app.get("/mios")
+    def mios():
+        return render_template("mios/lista.html", billetes=D.billetes(sorteo()))
+
+    def leer_billete(form):
+        datos = {"numero": numero_valido(form.get("numero")), "origen": limpiar(form.get("origen")),
+                 "importe_cent": a_cent(form.get("importe")), "premio_extra": limpiar(form.get("premio_extra"), 200),
+                 "notas": limpiar_texto(form.get("notas"))}
+        estado = form.get("premio_extra_estado", "pendiente")
+        datos["premio_extra_estado"] = estado if estado in ESTADOS_EXTRA else "pendiente"
+        errores = []
+        if not datos["numero"]:
+            errores.append("El número tiene que tener 5 cifras (o menos: se completan con ceros).")
+        if not datos["importe_cent"]:
+            errores.append("Pon cuánto has pagado por el número (por ejemplo 20 o 40).")
+        return datos, errores
+
+    @app.route("/mios/nuevo", methods=["GET", "POST"])
+    @app.route("/mios/<int:bid>/editar", methods=["GET", "POST"])
+    def mio_editar(bid=None):
+        b = billete_o_404(bid) if bid else None
+        if request.method == "POST":
+            datos, errores = leer_billete(request.form)
+            if b and datos["importe_cent"] and datos["importe_cent"] < b["repartido_cent"]:
+                errores.append(f"Ya has repartido {euros(b['repartido_cent'])}: el importe no puede ser menor.")
+            db = D.get_db()
+            if datos["numero"] and db.execute("SELECT 1 FROM billetes WHERE sorteo_id=? AND numero=? AND id!=?",
+                                              (sorteo()["id"], datos["numero"], bid or 0)).fetchone():
+                errores.append(f"El {datos['numero']} ya está en tus números: súmale el importe en su ficha.")
+            if errores:
+                for e in errores:
+                    flash(e, "error")
+                return render_template("mios/formulario.html", b=b, f=request.form, origenes=D.origenes(sorteo()["id"]))
+            foto_ = guardar_foto(request.files.get("foto"))
+            if foto_ is False:
+                return render_template("mios/formulario.html", b=b, f=request.form, origenes=D.origenes(sorteo()["id"]))
+            campos = ("numero", "origen", "importe_cent", "premio_extra", "premio_extra_estado", "notas")
+            if b:
+                db.execute(f"UPDATE billetes SET {', '.join(c + '=?' for c in campos)} WHERE id=?",
+                           [datos[c] for c in campos] + [bid])
+                if foto_ or request.form.get("quitar_foto"):
+                    borrar_foto(b["foto"])
+                    db.execute("UPDATE billetes SET foto=? WHERE id=?", (foto_ or None, bid))
+            else:
+                bid = db.execute(f"INSERT INTO billetes (sorteo_id, foto, {', '.join(campos)}) VALUES (?, ?, "
+                                 f"{', '.join('?' * len(campos))})",
+                                 [sorteo()["id"], foto_ or None] + [datos[c] for c in campos]).lastrowid
+            db.commit()
+            flash(f"🎟️ {datos['numero']} guardado.", "ok")
+            return redirect(url_for("mio", bid=bid))
+        f = {}
+        if b:
+            f = dict(b, importe=euros(b["importe_cent"])[:-2])
+        else:
+            f = {"importe": euros(sorteo()["precio_decimo_cent"])[:-2]}
+        return render_template("mios/formulario.html", b=b, f=f, origenes=D.origenes(sorteo()["id"]))
+
+    @app.get("/mios/<int:bid>")
+    def mio(bid):
+        b = billete_o_404(bid)
+        for r in b["repartos"]:
+            r["wa"] = wa(r["telefono"], texto_reparto(b, r))
+            r["wa_premio"] = wa(r["telefono"], texto_reparto(b, r, premio=True)) if r["premio_cent"] else ""
+        return render_template("mios/ficha.html", b=b, personas=D.personas())
+
+    @app.post("/mios/<int:bid>/borrar")
+    def mio_borrar(bid):
+        b = billete_o_404(bid)
+        db = D.get_db()
+        db.execute("DELETE FROM billetes WHERE id=?", (bid,))
+        db.commit()
+        borrar_foto(b["foto"])
+        flash(f"🗑️ {b['numero']} borrado, con sus {len(b['repartos'])} repartos.", "ok")
+        return redirect(url_for("mios"))
+
+    @app.post("/mios/<int:bid>/repartir")
+    def repartir(bid):
+        b = billete_o_404(bid)
+        importe = a_cent(request.form.get("importe"))
+        tel = limpiar_telefono(request.form.get("telefono"))
+        if not limpiar(request.form.get("persona")):
+            flash("Pon con quién lo compartes.", "error")
+        elif not importe:
+            flash("Pon cuánto juega (por ejemplo 5 o 10).", "error")
+        elif importe > b["mio_cent"]:
+            flash(f"No llega: del {b['numero']} solo te quedan {euros(b['mio_cent'])} sin repartir. "
+                  f"Si has comprado más, súbelo en «Editar».", "error")
+        else:
+            pid = D.persona_por_nombre(request.form.get("persona"), tel)
+            db = D.get_db()
+            db.execute("INSERT INTO repartos (billete_id, persona_id, importe_cent, pagado) VALUES (?, ?, ?, ?)",
+                       (bid, pid, importe, 1 if request.form.get("pagado") else 0))
+            db.commit()
+            flash(f"🤝 Añadido: {limpiar(request.form.get('persona'))} juega {euros(importe)} en el {b['numero']}.", "ok")
+        return redirect(url_for("mio", bid=bid) + "#repartos")
+
+    def reparto_o_404(rid):
+        r = D.get_db().execute("SELECT r.billete_id FROM repartos r JOIN billetes b ON b.id=r.billete_id "
+                               "WHERE r.id=? AND b.sorteo_id=?", (rid, sorteo()["id"])).fetchone()
+        if not r:
+            abort(404)
+        b = billete_o_404(r["billete_id"])
+        return b, next(x for x in b["repartos"] if x["id"] == rid)
+
+    @app.post("/reparto/<int:rid>/<accion>")
+    def reparto_accion(rid, accion):
+        b, r = reparto_o_404(rid)
+        db = D.get_db()
+        ir = url_for("mio", bid=b["id"]) + f"#r-{rid}"
+        if accion in ("pagado", "premio_pagado"):
+            db.execute(f"UPDATE repartos SET {accion} = 1 - {accion} WHERE id=?", (rid,))
+        elif accion in ("whatsapp", "whatsapp_premio"):
+            enlace = wa(r["telefono"], texto_reparto(b, r, premio=accion == "whatsapp_premio"))
+            if not enlace:
+                flash(f"{r['nombre']} no tiene un móvil válido. Pónselo en Personas.", "error")
+                return redirect(ir)
+            if accion == "whatsapp":
+                db.execute("UPDATE repartos SET enviado=datetime('now','localtime') WHERE id=?", (rid,))
+                db.commit()
+            return redirect(enlace)
+        elif accion == "editar":
+            importe = a_cent(request.form.get("importe"))
+            if not importe or importe > b["mio_cent"] + r["importe_cent"]:
+                flash(f"Importe no válido: como mucho {euros(b['mio_cent'] + r['importe_cent'])}.", "error")
+                return redirect(ir)
+            db.execute("UPDATE repartos SET importe_cent=?, notas=? WHERE id=?",
+                       (importe, limpiar(request.form.get("notas"), 200), rid))
+            flash("Reparto actualizado.", "ok")
+        elif accion == "borrar":
+            db.execute("DELETE FROM repartos WHERE id=?", (rid,))
+            flash(f"Quitado {r['nombre']} del {b['numero']}.", "ok")
+            ir = url_for("mio", bid=b["id"]) + "#repartos"
+        else:
+            abort(404)
+        db.commit()
+        return volver(ir)
+
+    # ---------------------------------------------------------------- B) me comparten
+    def compartido_o_404(cid):
+        for c in D.compartidos(sorteo()):
+            if c["id"] == cid:
+                return c
+        abort(404, "Esa participación no existe (o es de otro sorteo).")
+
+    @app.get("/conmigo")
+    def conmigo():
+        return render_template("conmigo/lista.html", compartidos=D.compartidos(sorteo()))
+
+    @app.route("/conmigo/nuevo", methods=["GET", "POST"])
+    @app.route("/conmigo/<int:cid>/editar", methods=["GET", "POST"])
+    def conmigo_editar(cid=None):
+        c = compartido_o_404(cid) if cid else None
+        ctx = {"c": c, "origenes": D.origenes(sorteo()["id"]), "personas": D.personas()}
+        if request.method == "POST":
+            fm = request.form
+            datos = {"numero": numero_valido(fm.get("numero")), "origen": limpiar(fm.get("origen")),
+                     "importe_cent": a_cent(fm.get("importe")), "premio_extra": limpiar(fm.get("premio_extra"), 200),
+                     "notas": limpiar_texto(fm.get("notas")), "pagado": 1 if fm.get("pagado") else 0,
+                     "cobrado": 1 if fm.get("cobrado") else 0}
+            estado = fm.get("premio_extra_estado", "pendiente")
+            datos["premio_extra_estado"] = estado if estado in ESTADOS_EXTRA else "pendiente"
+            errores = []
+            if not datos["numero"]:
+                errores.append("El número tiene que tener 5 cifras (o menos: se completan con ceros).")
+            if not limpiar(fm.get("persona")):
+                errores.append("Pon quién te lo comparte.")
+            if not datos["importe_cent"]:
+                errores.append("Pon cuánto juegas (por ejemplo 5 o 10).")
+            foto_ = None if errores else guardar_foto(request.files.get("foto"))
+            if errores or foto_ is False:
+                for e in errores:
+                    flash(e, "error")
+                return render_template("conmigo/formulario.html", f=fm, **ctx)
+            datos["persona_id"] = D.persona_por_nombre(fm.get("persona"), limpiar_telefono(fm.get("telefono")))
+            campos = ("numero", "persona_id", "origen", "importe_cent", "premio_extra", "premio_extra_estado",
+                      "notas", "pagado", "cobrado")
+            db = D.get_db()
+            if c:
+                db.execute(f"UPDATE compartidos SET {', '.join(k + '=?' for k in campos)} WHERE id=?",
+                           [datos[k] for k in campos] + [cid])
+                if foto_ or fm.get("quitar_foto"):
+                    borrar_foto(c["foto"])
+                    db.execute("UPDATE compartidos SET foto=? WHERE id=?", (foto_ or None, cid))
+            else:
+                cid = db.execute(f"INSERT INTO compartidos (sorteo_id, foto, {', '.join(campos)}) VALUES (?, ?, "
+                                 f"{', '.join('?' * len(campos))})",
+                                 [sorteo()["id"], foto_ or None] + [datos[k] for k in campos]).lastrowid
+            db.commit()
+            flash(f"🎟️ {datos['numero']} guardado.", "ok")
+            return redirect(url_for("conmigo_ficha", cid=cid))
+        if c:
+            f = dict(c, persona=c["nombre"], importe=euros(c["importe_cent"])[:-2])
+        else:
+            f = {"importe": "", "persona": request.args.get("persona", "")}
+        return render_template("conmigo/formulario.html", f=f, **ctx)
+
+    @app.get("/conmigo/<int:cid>")
+    def conmigo_ficha(cid):
+        c = compartido_o_404(cid)
+        c["wa"] = wa(c["telefono"], texto_compartido(c))
+        return render_template("conmigo/ficha.html", c=c)
+
+    @app.post("/conmigo/<int:cid>/<accion>")
+    def conmigo_accion(cid, accion):
+        c = compartido_o_404(cid)
+        db = D.get_db()
+        if accion in ("pagado", "cobrado"):
+            db.execute(f"UPDATE compartidos SET {accion} = 1 - {accion} WHERE id=?", (cid,))
+        elif accion == "foto":
+            foto_ = guardar_foto(request.files.get("foto"))
+            if foto_:
+                borrar_foto(c["foto"])
+                db.execute("UPDATE compartidos SET foto=? WHERE id=?", (foto_, cid))
+                flash("📷 Resguardo guardado.", "ok")
+            elif foto_ is None:
+                flash("Elige una foto o un PDF.", "error")
+        elif accion == "borrar":
+            db.execute("DELETE FROM compartidos WHERE id=?", (cid,))
+            db.commit()
+            borrar_foto(c["foto"])
+            flash(f"🗑️ Borrado el {c['numero']} de {c['nombre']}.", "ok")
+            return redirect(url_for("conmigo"))
+        else:
+            abort(404)
+        db.commit()
+        return volver(url_for("conmigo_ficha", cid=cid))
+
+    @app.post("/mios/<int:bid>/foto")
+    def mio_foto(bid):
+        b = billete_o_404(bid)
+        foto_ = guardar_foto(request.files.get("foto"))
+        if foto_:
+            db = D.get_db()
+            borrar_foto(b["foto"])
+            db.execute("UPDATE billetes SET foto=? WHERE id=?", (foto_, bid))
+            db.commit()
+            flash("📷 Foto del décimo guardada.", "ok")
+        elif foto_ is None:
+            flash("Elige una foto o un PDF.", "error")
+        return redirect(url_for("mio", bid=bid))
+
+    # ---------------------------------------------------------------- personas
+    def cuentas_personas():
+        """Por persona: lo que me debe, lo que le debo y los premios pendientes en el sorteo activo."""
+        s = sorteo()
+        c = {}
+        def de(pid):
+            return c.setdefault(pid, {"me_debe": 0, "le_debo": 0, "premio_le_debo": 0, "premio_me_debe": 0,
+                                      "repartos": [], "compartidos": []})
+        for b in D.billetes(s):
+            for r in b["repartos"]:
+                x = de(r["persona_id"])
+                x["repartos"].append((b, r))
+                if not r["pagado"]:
+                    x["me_debe"] += r["importe_cent"]
+                if not r["premio_pagado"]:
+                    x["premio_le_debo"] += r["premio_cent"]
+        for cc in D.compartidos(s):
+            x = de(cc["persona_id"])
+            x["compartidos"].append(cc)
+            if not cc["pagado"]:
+                x["le_debo"] += cc["importe_cent"]
+            if not cc["cobrado"]:
+                x["premio_me_debe"] += cc["premio_cent"]
+        return c
+
+    @app.route("/personas", methods=["GET", "POST"])
+    def personas():
+        if request.method == "POST":
+            nombre = limpiar(request.form.get("nombre"), 60)
+            if not nombre:
+                flash("Pon el nombre.", "error")
+            elif D.get_db().execute("SELECT 1 FROM personas WHERE nombre=? COLLATE NOCASE", (nombre,)).fetchone():
+                flash(f"{nombre} ya está en la agenda.", "error")
+            else:
+                D.persona_por_nombre(nombre, limpiar_telefono(request.form.get("telefono")))
+                D.get_db().commit()
+                flash(f"👤 {nombre} añadido.", "ok")
+            return redirect(url_for("personas"))
+        return render_template("personas.html", personas=D.personas(), cuentas=cuentas_personas())
+
+    @app.route("/personas/<int:pid>", methods=["GET", "POST"])
+    def persona(pid):
+        db = D.get_db()
+        p = db.execute("SELECT * FROM personas WHERE id=?", (pid,)).fetchone()
+        if not p:
+            abort(404)
+        if request.method == "POST":
+            if request.form.get("accion") == "borrar":
+                usos = db.execute("SELECT (SELECT COUNT(*) FROM repartos WHERE persona_id=?) + "
+                                  "(SELECT COUNT(*) FROM compartidos WHERE persona_id=?)", (pid, pid)).fetchone()[0]
+                if usos:
+                    flash(f"{p['nombre']} tiene {usos} participaciones (en este u otros sorteos): quítalas antes.", "error")
+                    return redirect(url_for("persona", pid=pid))
+                db.execute("DELETE FROM personas WHERE id=?", (pid,))
+                db.commit()
+                flash(f"{p['nombre']} borrado de la agenda.", "ok")
+                return redirect(url_for("personas"))
+            nombre = limpiar(request.form.get("nombre"), 60)
+            otro = db.execute("SELECT 1 FROM personas WHERE nombre=? COLLATE NOCASE AND id!=?", (nombre, pid)).fetchone()
+            if not nombre or otro:
+                flash("Ese nombre está vacío o ya lo tiene otra persona.", "error")
+            else:
+                db.execute("UPDATE personas SET nombre=?, telefono=?, notas=? WHERE id=?",
+                           (nombre, limpiar_telefono(request.form.get("telefono")),
+                            limpiar_texto(request.form.get("notas")), pid))
+                db.commit()
+                flash("Guardado.", "ok")
+            return redirect(url_for("persona", pid=pid))
+        return render_template("persona.html", p=p, c=cuentas_personas().get(pid))
+
+    # ---------------------------------------------------------------- premios
+    @app.route("/premios", methods=["GET", "POST"])
+    def premios():
+        s = sorteo()
+        db = D.get_db()
+        if request.method == "POST":
+            antes = D.premios(s["id"])
+            malos = []
+            for clave, valor in request.form.items():
+                if not clave.startswith("premio_"):
+                    continue
+                numero = numero_valido(clave[7:])
+                cent = a_cent(valor)
+                if not numero:
+                    continue
+                if cent is None:
+                    malos.append(numero)
+                    continue
+                if cent:
+                    db.execute("INSERT INTO premiados (sorteo_id, numero, premio_decimo_cent) VALUES (?, ?, ?) "
+                               "ON CONFLICT(sorteo_id, numero) DO UPDATE SET premio_decimo_cent=excluded.premio_decimo_cent",
+                               (s["id"], numero, cent))
+                else:
+                    db.execute("DELETE FROM premiados WHERE sorteo_id=? AND numero=?", (s["id"], numero))
+            for clave, valor in request.form.items():
+                m = re.fullmatch(r"extra_(billetes|compartidos)_(\d+)", clave)
+                if m and valor in ESTADOS_EXTRA:
+                    db.execute(f"UPDATE {m[1]} SET premio_extra_estado=? WHERE id=? AND sorteo_id=?",
+                               (valor, int(m[2]), s["id"]))
+            db.commit()
+            avisar_premios(s, antes)
+            if malos:
+                flash("No se ha entendido el premio de: " + ", ".join(malos) + ". Escribe solo la cantidad, p. ej. 100.", "error")
+            else:
+                flash("🏆 Premios guardados.", "ok")
+            return redirect(url_for("premios"))
+        prem = D.premios(s["id"])
+        numeros = [dict(n, premio_decimo_cent=prem.get(n["numero"], 0),
+                        premio_cent=D.parte_premio(prem.get(n["numero"], 0), n["importe_cent"], s["precio_decimo_cent"]),
+                        premio_neto_cent=D.parte_premio(D.neto_decimo(prem.get(n["numero"], 0)), n["importe_cent"],
+                                                        s["precio_decimo_cent"]))
+                   for n in D.numeros_jugados(s["id"])]
+        extras = ([("billetes", b) for b in D.billetes(s) if b["premio_extra"]]
+                  + [("compartidos", c) for c in D.compartidos(s) if c["premio_extra"]])
+        return render_template("premios.html", numeros=numeros, extras=extras,
+                               total=sum(n["premio_cent"] for n in numeros),
+                               total_neto=sum(n["premio_neto_cent"] for n in numeros))
+
+    def avisar_premios(s, antes):
+        """Telegram: un mensaje con los números que acaban de tener premio (o cambian de premio)."""
+        a = aj()
+        if not a["telegram_token"] or not telegram.chats_de(a["telegram_chats"]):
+            return
+        ahora = D.premios(s["id"])
+        nuevos = {n: p for n, p in ahora.items() if antes.get(n) != p}
+        if not nuevos:
+            return
+        jugados = {n["numero"]: n for n in D.numeros_jugados(s["id"])}
+        e = telegram.html.escape
+        lineas = [f"🏆 <b>{e(a['titulo'])} · {e(s['nombre'])}</b>"]
+        for n, p in sorted(nuevos.items()):
+            j = jugados.get(n)
+            parte = D.parte_premio(p, j["importe_cent"], s["precio_decimo_cent"]) if j else 0
+            lineas.append(f"<b>{n}</b>: {euros(p)} por décimo" + (f" · juegas {euros(j['importe_cent'])} → {euros(parte)}" if j else ""))
+        r = D.resumen(s)
+        lineas.append(f"\nMi parte en total: <b>{euros(r['premio_mio_cent'])}</b> ({euros(r['premio_mio_neto_cent'])} neto)")
+        telegram.enviar_en_segundo_plano(a["telegram_token"], a["telegram_chats"], "\n".join(lineas))
+
+    # ---------------------------------------------------------------- ajustes
+    @app.route("/ajustes", methods=["GET", "POST"])
+    def ajustes():
+        db = D.get_db()
+        if request.method == "POST":
+            accion = request.form.get("accion") or ""
+            if accion.startswith("tg_"):
+                session["tg_msgs"] = acciones_telegram(accion)
+                return redirect(url_for("ajustes") + "#telegram")
+            if accion == "general":
+                D.guardar_ajuste("titulo", limpiar(request.form.get("titulo"), 80) or D.DEFAULTS["titulo"])
+                sid = request.form.get("sorteo_id", "")
+                if db.execute("SELECT 1 FROM sorteos WHERE id=?", (sid,)).fetchone():
+                    D.guardar_ajuste("sorteo_id", sid)
+                flash("Guardado.", "ok")
+            elif accion in ("sorteo_nuevo", "sorteo_editar"):
+                nombre = limpiar(request.form.get("nombre"), 60)
+                fecha = (request.form.get("fecha") or "").strip()[:10]
+                precio = a_cent(request.form.get("precio"))
+                try:
+                    date.fromisoformat(fecha)
+                except ValueError:
+                    fecha = ""
+                if not nombre or not precio:
+                    flash("El sorteo necesita nombre y precio del décimo.", "error")
+                elif accion == "sorteo_nuevo":
+                    sid = db.execute("INSERT INTO sorteos (nombre, fecha, precio_decimo_cent) VALUES (?, ?, ?)",
+                                     (nombre, fecha, precio)).lastrowid
+                    D.guardar_ajuste("sorteo_id", sid)
+                    flash(f"🎄 {nombre} creado y elegido. Los sorteos anteriores siguen guardados.", "ok")
+                else:
+                    db.execute("UPDATE sorteos SET nombre=?, fecha=?, precio_decimo_cent=? WHERE id=?",
+                               (nombre, fecha, precio, sorteo()["id"]))
+                    flash("Sorteo guardado.", "ok")
+            elif accion == "sorteo_borrar":
+                escrito = " ".join((request.form.get("frase") or "").split()).upper()
+                if escrito != FRASE_BORRAR:
+                    flash(f"Para borrar el sorteo escribe exactamente «{FRASE_BORRAR}». No se ha borrado nada.", "error")
+                elif len(D.sorteos()) < 2:
+                    flash("Es el único sorteo: crea antes el siguiente.", "error")
+                else:
+                    s = sorteo()
+                    previa = copias.guardar_previa(app.config["DATA_DIR"], "borrar-sorteo")
+                    fotos = [r[0] for r in db.execute(
+                        "SELECT foto FROM billetes WHERE sorteo_id=? AND foto IS NOT NULL UNION ALL "
+                        "SELECT foto FROM compartidos WHERE sorteo_id=? AND foto IS NOT NULL", (s["id"], s["id"]))]
+                    db.execute("DELETE FROM sorteos WHERE id=?", (s["id"],))
+                    D.guardar_ajuste("sorteo_id", "")
+                    db.commit()
+                    for f_ in fotos:
+                        borrar_foto(f_)
+                    flash(f"🗑️ {s['nombre']} borrado. Copia previa en el servidor: copias/{previa}.", "ok")
+            db.commit()
+            return redirect(url_for("ajustes"))
+        return render_template("ajustes.html", sorteos=D.sorteos(), tg_msgs=session.pop("tg_msgs", []),
+                               frase=FRASE_BORRAR)
+
+    def acciones_telegram(accion):
+        """Guarda los datos de Telegram del formulario y hace la acción pedida. [(tipo, texto)]"""
+        f = request.form
+        nuevo = (f.get("telegram_token") or "").strip().replace(" ", "")
+        if f.get("telegram_quitar"):
+            D.guardar_ajuste("telegram_token", "")
+        elif nuevo:
+            D.guardar_ajuste("telegram_token", nuevo[:100])
+        D.guardar_ajuste("telegram_chats", ", ".join(telegram.chats_de(f.get("telegram_chats")))[:300])
+        D.guardar_ajuste("telegram_copia", "1" if f.get("telegram_copia") else "0")
+        D.get_db().commit()
+        g.pop("aj", None)
+        a = D.ajustes()
+        msgs = []
+        if accion == "tg_guardar":
+            msgs.append(("ok", "Ajustes de Telegram guardados."))
+        elif not a["telegram_token"]:
+            msgs.append(("error", "Falta el token del bot. Pégalo arriba (te lo da @BotFather)."))
+        elif accion == "tg_detectar":
+            ok, res = telegram.detectar_chats(a["telegram_token"])
+            if not ok:
+                msgs.append(("error", res))
+            elif not res["chats"]:
+                msgs.append(("info", f"El bot {res['bot']} funciona, pero no le ha llegado ningún mensaje todavía. "
+                                     f"En Telegram abre {res['bot']}, pulsa Iniciar y vuelve a pulsar Detectar chats."))
+            else:
+                actuales = telegram.chats_de(a["telegram_chats"])
+                nuevos = [c for c in res["chats"] if c not in actuales]
+                if nuevos:
+                    D.guardar_ajuste("telegram_chats", ", ".join(actuales + nuevos))
+                    D.get_db().commit()
+                for cid, nombre in res["chats"].items():
+                    msgs.append(("ok", f"{nombre} → {cid}" + (" (añadido)" if cid in nuevos else " (ya estaba)")))
+        elif not telegram.chats_de(a["telegram_chats"]):
+            msgs.append(("error", "No hay ningún chat. Pulsa «Detectar chats» primero."))
+        elif accion == "tg_prueba":
+            for chat, ok, det in telegram.enviar(a["telegram_token"], a["telegram_chats"],
+                                                 f"✅ <b>{telegram.html.escape(a['titulo'])}</b>\nAquí llegarán los avisos de premios y la copia nocturna."):
+                msgs.append(("ok" if ok else "error", f"Chat {chat}: " + ("mensaje enviado ✓" if ok else f"error: {det}")))
+        elif accion == "tg_copia":
+            from .nocturna import enviar_copia
+            _, res = enviar_copia(app.config["DATA_DIR"], forzar=True)
+            msgs += [("ok" if "✓" in m else "error", m) for m in res]
+        return msgs
+
+    @app.get("/copia.zip")
+    def copia():
+        nombre = f"loteria-copia-{datetime.now().strftime('%Y%m%d-%H%M')}.zip"
+        return Response(copias.exportar(app.config["DATA_DIR"]), mimetype="application/zip",
+                        headers={"Content-Disposition": f"attachment; filename={nombre}"})
+
+    @app.post("/importar")
+    def importar():
+        f = request.files.get("copia")
+        if not f or not f.filename:
+            flash("Elige el archivo .zip de la copia.", "error")
+        elif request.form.get("confirmo") != "1":
+            flash("Marca la casilla para confirmar que quieres sustituir todos los datos.", "error")
+        else:
+            ok, msg = copias.importar(app.config["DATA_DIR"], f.stream)
+            if ok:
+                D.init_db(app)
+                g.pop("aj", None)
+            flash(msg, "ok" if ok else "error")
+        return redirect(url_for("ajustes") + "#copias")
+
+    @app.get("/loteria.csv")
+    def exportar_csv():
+        s = sorteo()
+        out = io.StringIO()
+        w = csv.writer(out, delimiter=";")
+        w.writerow(["área", "número", "persona", "móvil", "origen", "importe", "pagado", "premio",
+                    "premio pagado/cobrado", "premio extra", "notas"])
+        si_no = lambda v: "sí" if v else "no"
+        for b in D.billetes(s):
+            w.writerow(["mío (total)", b["numero"], "", "", b["origen"], euros(b["importe_cent"]), "",
+                        euros(b["premio_cent"]) if b["premio_cent"] else "", "",
+                        b["premio_extra"], b["notas"].replace("\n", " · ")])
+            for r in b["repartos"]:
+                w.writerow(["comparto", b["numero"], r["nombre"], r["telefono"], b["origen"], euros(r["importe_cent"]),
+                            si_no(r["pagado"]), euros(r["premio_cent"]) if r["premio_cent"] else "",
+                            si_no(r["premio_pagado"]) if r["premio_cent"] else "", "", r["notas"]])
+        for c in D.compartidos(s):
+            w.writerow(["me comparten", c["numero"], c["nombre"], c["telefono"], c["origen"], euros(c["importe_cent"]),
+                        si_no(c["pagado"]), euros(c["premio_cent"]) if c["premio_cent"] else "",
+                        si_no(c["cobrado"]) if c["premio_cent"] else "", c["premio_extra"],
+                        c["notas"].replace("\n", " · ")])
+        nombre = re.sub(r"[^A-Za-z0-9]+", "-", s["nombre"]).strip("-").lower()
+        return Response("﻿" + out.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": f"attachment; filename=loteria-{nombre}.csv"})
+
+    @app.errorhandler(400)
+    @app.errorhandler(404)
+    @app.errorhandler(413)
+    def error(e):
+        msg = getattr(e, "description", "") or "Algo ha ido mal."
+        if e.code == 413:
+            msg = "El archivo es demasiado grande (máximo 25 MB)."
+        return render_template("error.html", codigo=e.code, mensaje=msg), e.code
+
+    return app

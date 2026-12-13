@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block titulo %}Ajustes · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section>
+  <div class="titulo-seccion"><h2>Ajustes</h2></div>
+
+  <form method="post" class="tarjeta">
+    {{ csrf() }}
+    <h3>🎄 Sorteo que estás viendo</h3>
+    <div class="dos-col">
+      <div class="campo"><label for="sorteo_id">Sorteo</label>
+        <select id="sorteo_id" name="sorteo_id">
+          {% for s in sorteos %}<option value="{{ s.id }}" {{ 'selected' if s.id == sorteo.id }}>{{ s.nombre }}{% if s.fecha %} · {{ s.fecha|fecha }}{% endif %}</option>{% endfor %}
+        </select></div>
+      <div class="campo"><label for="titulo">Título de la app</label>
+        <input type="text" id="titulo" name="titulo" maxlength="80" value="{{ aj.titulo }}"></div>
+    </div>
+    <button class="btn bloque-movil" name="accion" value="general">💾 Guardar</button>
+  </form>
+
+  <form method="post" class="tarjeta" style="margin-top:16px">
+    {{ csrf() }}
+    <h3>✏️ {{ sorteo.nombre }}</h3>
+    <div class="dos-col">
+      <div class="campo"><label for="nombre">Nombre</label><input type="text" id="nombre" name="nombre" maxlength="60" required value="{{ sorteo.nombre }}"></div>
+      <div class="campo"><label for="fecha">Fecha del sorteo</label><input type="date" id="fecha" name="fecha" value="{{ sorteo.fecha }}"></div>
+    </div>
+    <div class="campo"><label for="precio">Precio del décimo (€)</label>
+      <input type="text" id="precio" name="precio" inputmode="decimal" required value="{{ sorteo.precio_decimo_cent|euros_input }}" style="max-width:140px">
+      <div class="ayuda">Sirve para calcular los premios: lo que juega cada uno ÷ precio del décimo × premio por décimo.</div></div>
+    <button class="btn bloque-movil" name="accion" value="sorteo_editar">💾 Guardar sorteo</button>
+  </form>
+
+  <details class="tarjeta plegable" style="margin-top:16px">
+    <summary>➕ Empezar otro sorteo (el año que viene, El Niño…)</summary>
+    <form method="post" style="margin-top:14px">
+      {{ csrf() }}
+      <p class="ayuda">El sorteo actual y sus datos se quedan guardados: puedes volver a él desde arriba. La agenda de personas es común.</p>
+      <div class="dos-col">
+        <div class="campo"><label for="nombre-n">Nombre</label><input type="text" id="nombre-n" name="nombre" maxlength="60" required placeholder="Navidad 2027"></div>
+        <div class="campo"><label for="fecha-n">Fecha</label><input type="date" id="fecha-n" name="fecha"></div>
+      </div>
+      <div class="campo"><label for="precio-n">Precio del décimo (€)</label>
+        <input type="text" id="precio-n" name="precio" inputmode="decimal" required value="20" style="max-width:140px"></div>
+      <button class="btn bloque-movil" name="accion" value="sorteo_nuevo">➕ Crear y pasar a él</button>
+    </form>
+  </details>
+
+  <div class="tarjeta" style="margin-top:16px" id="copias">
+    <h3>💾 Copia de seguridad</h3>
+    <p class="ayuda" style="margin-top:-4px">Todo en un .zip: sorteos, números, repartos, agenda, premios, ajustes y las fotos de los resguardos.</p>
+    <div class="botones">
+      <a class="btn oro bloque-movil" href="{{ url_for('copia') }}">⬇️ Descargar copia (.zip)</a>
+      <a class="btn sec bloque-movil" href="{{ url_for('exportar_csv') }}">📊 Exportar {{ sorteo.nombre }} (CSV para Excel)</a>
+    </div>
+    <form method="post" action="{{ url_for('importar') }}" enctype="multipart/form-data" style="margin-top:18px"
+          data-confirmar="Se van a SUSTITUIR todos los datos actuales por los de la copia. Lo de ahora se guardará en el servidor por si acaso. ¿Seguir?">
+      {{ csrf() }}
+      <label>Importar una copia</label>
+      <input type="file" id="copia" name="copia" accept=".zip,application/zip" class="oculto-accesible">
+      <label for="copia" class="btn sec bloque-movil" style="font-weight:600">📂 Elegir archivo .zip</label>
+      <span class="ayuda" id="copia-nombre"></span>
+      <label style="font-weight:400; display:flex; gap:8px; align-items:flex-start; margin:12px 0">
+        <input type="checkbox" name="confirmo" value="1" style="margin-top:4px">
+        <span>Entiendo que se <b>sustituyen todos los datos</b> actuales por los de la copia.</span></label>
+      <button class="btn bloque-movil">⬆️ Importar copia</button>
+    </form>
+  </div>
+
+  <form method="post" class="tarjeta" style="margin-top:16px; scroll-margin-top:120px" id="telegram">
+    {{ csrf() }}
+    <h3>🔔 Telegram</h3>
+    <p class="ayuda" style="margin-top:-4px">Opcional (necesita salida a internet): un aviso cuando apuntas premios y, si quieres, la copia .zip cada noche si ha cambiado algo.
+      {% if aj.telegram_token and aj.telegram_chats %}<b style="color:var(--abeto)">Activado.</b>{% else %}Desactivado.{% endif %}</p>
+    {% if tg_msgs %}<div class="avisos" style="margin:10px 0 14px">{% for tipo, m in tg_msgs %}<div class="aviso {{ tipo }}">{{ m }}</div>{% endfor %}</div>{% endif %}
+    <details class="plegable" style="margin-bottom:12px">
+      <summary>Cómo crear el bot (2 minutos)</summary>
+      <ol class="ayuda" style="margin:8px 0 0 18px; display:grid; gap:4px">
+        <li>En Telegram abre <b>@BotFather</b>, escribe <code>/newbot</code> y ponle un nombre.</li>
+        <li>Copia el <b>token</b> que te da y pégalo aquí debajo.</li>
+        <li>Abre el chat de tu bot y pulsa <b>Iniciar</b>.</li>
+        <li>Pulsa <b>Detectar chats</b> y luego <b>Enviar prueba</b>.</li>
+      </ol>
+    </details>
+    <div class="campo">
+      <label for="telegram_token">Token del bot</label>
+      <input type="password" id="telegram_token" name="telegram_token" maxlength="100" autocomplete="off"
+             placeholder="{{ '•••••••• guardado (vacío = mantener)' if aj.telegram_token else '123456789:AA…' }}">
+      {% if aj.telegram_token %}<label style="font-weight:400; margin-top:6px"><input type="checkbox" name="telegram_quitar" value="1"> Quitar el token</label>{% endif %}
+    </div>
+    <div class="campo">
+      <label for="telegram_chats">Chats</label>
+      <input type="text" id="telegram_chats" name="telegram_chats" maxlength="300" value="{{ aj.telegram_chats }}" placeholder="Se rellena con «Detectar chats»">
+    </div>
+    <label style="font-weight:400; display:flex; gap:8px; align-items:flex-start; margin-bottom:14px">
+      <input type="checkbox" name="telegram_copia" value="1" {{ 'checked' if aj.telegram_copia == '1' }} style="margin-top:4px">
+      <span>💾 <b>Enviar la copia cada noche</b> (solo si ha cambiado algo).</span></label>
+    <div class="botones acciones-pagina">
+      <button class="btn" name="accion" value="tg_guardar">💾 Guardar</button>
+      <button class="btn sec" name="accion" value="tg_detectar">🔍 Detectar chats</button>
+      <button class="btn sec" name="accion" value="tg_prueba">📨 Enviar prueba</button>
+      <button class="btn sec" name="accion" value="tg_copia">📦 Enviar copia ahora</button>
+    </div>
+  </form>
+
+  {% if sorteos|length > 1 %}
+  <form method="post" class="tarjeta peligro" style="margin-top:16px">
+    {{ csrf() }}
+    <h3>🗑️ Borrar {{ sorteo.nombre }}</h3>
+    <p class="ayuda" style="margin-top:-4px">Borra este sorteo con sus números, repartos, premios y fotos. La agenda se queda.
+      Antes se guarda una copia automática en el servidor.</p>
+    <div class="campo"><label for="frase">Escribe <b>{{ frase }}</b> para confirmar</label>
+      <input type="text" id="frase" name="frase" autocomplete="off" autocapitalize="characters" spellcheck="false" required data-frase="{{ frase }}"></div>
+    <button class="btn rojo bloque-movil" name="accion" value="sorteo_borrar" data-boton-frase disabled>🗑️ Borrar sorteo</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

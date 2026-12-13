@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block titulo %}Resumen · {{ aj.titulo }}{% endblock %}
+{% block cabecera %}
+<header class="cabecera">
+  <div class="contenedor">
+    <div class="adorno">{{ sorteo.nombre }}</div>
+    <h1>{{ aj.titulo }}</h1>
+    <div class="chips">
+      {% if sorteo.fecha %}<span class="chip">📅 {{ sorteo.fecha|fecha }}</span>{% endif %}
+      {% if dias is not none and dias > 0 %}<span class="chip ok"><span class="punto"></span> Faltan {{ dias }} día{{ 's' if dias != 1 }}</span>
+      {% elif dias == 0 %}<span class="chip ok"><span class="punto"></span> ¡Hoy es el sorteo!</span>{% endif %}
+      <span class="chip">🎟️ Décimo a {{ sorteo.precio_decimo_cent|euros }}</span>
+    </div>
+    <div class="juego-total">
+      <span>Juego en total</span>
+      <b>{{ r.juego_total_cent|euros }}</b>
+      <small>{{ r.mio_en_mios_cent|euros }} en mis números · {{ r.juego_en_otros_cent|euros }} en los que me comparten</small>
+    </div>
+  </div>
+</header>
+{% endblock %}
+{% block contenido %}
+{% if r.premiados %}
+<section>
+  <div class="tarjeta premiado">
+    <div class="copa">🏆</div>
+    <h2>¡Te ha tocado {{ r.premio_mio_cent|euros }}!</h2>
+    {% if r.premio_mio_neto_cent != r.premio_mio_cent %}<p style="margin:0"><b>{{ r.premio_mio_neto_cent|euros }}</b> después de Hacienda</p>{% endif %}
+    <p class="muted">Tu parte de {{ r.premiados|length }} número{{ 's' if r.premiados|length != 1 }} con premio.</p>
+    <div class="botones" style="justify-content:center">
+      {% if r.premio_por_pagar_cent %}<span class="estado pendiente">Debes pagar {{ r.premio_por_pagar_cent|euros }} de premios</span>{% endif %}
+      {% if r.premio_por_cobrar_cent %}<span class="estado pendiente">Te deben {{ r.premio_por_cobrar_cent|euros }} de premios</span>{% endif %}
+    </div>
+    <a class="btn oro" href="{{ url_for('premios') }}" style="margin-top:12px">Ver premios</a>
+  </div>
+</section>
+{% endif %}
+
+<section>
+  <div class="cifras">
+    <a class="cifra" href="{{ url_for('mios') }}"><b>{{ r.n_billetes }}</b><span>mis números · {{ r.comprado_cent|euros }}</span></a>
+    <a class="cifra" href="{{ url_for('conmigo') }}"><b>{{ r.n_compartidos }}</b><span>me comparten · {{ r.juego_en_otros_cent|euros }}</span></a>
+    <div class="cifra"><b class="{{ 'positivo' if not r.por_cobrar_cent }}">{{ r.por_cobrar_cent|euros }}</b><span>me deben ({{ r.n_por_cobrar }})</span></div>
+    <div class="cifra"><b class="{{ 'negativo' if r.por_pagar_cent else 'positivo' }}">{{ r.por_pagar_cent|euros }}</b><span>debo yo ({{ r.n_por_pagar }})</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="tarjeta libro">
+    <h3>Cuentas de {{ sorteo.nombre }}</h3>
+    <dl>
+      <div class="fila"><dt>He comprado</dt><span class="puntos"></span><dd>{{ r.comprado_cent|euros }}</dd></div>
+      <div class="fila"><dt>He repartido</dt><span class="puntos"></span><dd>−{{ r.repartido_cent|euros }}</dd></div>
+      <div class="fila"><dt>Juego en lo que me comparten</dt><span class="puntos"></span><dd>{{ r.juego_en_otros_cent|euros }}</dd></div>
+      <div class="fila total"><dt>Juego yo</dt><span class="puntos"></span><dd>{{ r.juego_total_cent|euros }}</dd></div>
+    </dl>
+  </div>
+</section>
+
+{% if me_deben %}
+<section>
+  <div class="titulo-seccion"><h2>Me deben</h2><span class="muted">{{ r.por_cobrar_cent|euros }}</span></div>
+  <ul class="lista-pendientes">
+    {% for b, x in me_deben %}
+    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ x.id }}"><span class="num-mini">{{ b.numero }}</span> <b>{{ x.nombre }}</b>
+      <span class="importe-mini">{{ x.importe_cent|euros }}</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if debo %}
+<section>
+  <div class="titulo-seccion"><h2>Debo yo</h2><span class="muted">{{ r.por_pagar_cent|euros }}</span></div>
+  <ul class="lista-pendientes">
+    {% for c in debo %}
+    <li><a href="{{ url_for('conmigo_ficha', cid=c.id) }}"><span class="num-mini">{{ c.numero }}</span> <b>{{ c.nombre }}</b>
+      <span class="importe-mini">{{ c.importe_cent|euros }}</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if sin_enviar %}
+<section>
+  <div class="titulo-seccion"><h2>Resguardos sin enviar</h2><span class="muted">{{ sin_enviar|length }}</span></div>
+  <ul class="lista-pendientes">
+    {% for b, x in sin_enviar %}
+    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ x.id }}"><span class="num-mini">{{ b.numero }}</span> <b>{{ x.nombre }}</b>
+      <span class="importe-mini">💬</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if r.extras %}
+<section>
+  <div class="titulo-seccion"><h2>🧺 Premios asociados</h2></div>
+  <ul class="lista-pendientes">
+    {% for x in r.extras %}
+    <li><a href="{{ url_for('mio', bid=x.id) if x.repartos is defined else url_for('conmigo_ficha', cid=x.id) }}">
+      <span class="num-mini">{{ x.numero }}</span> {{ x.premio_extra }}
+      <span class="estado {{ 'confirmado' if x.premio_extra_estado == 'tocado' else ('rechazado' if x.premio_extra_estado == 'no' else 'pendiente') }}">{{ ESTADOS_EXTRA[x.premio_extra_estado] }}</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if not r.n_billetes and not r.n_compartidos %}
+<section class="centro">
+  <p class="muted">Aún no hay nada en {{ sorteo.nombre }}.</p>
+  <div class="botones" style="justify-content:center">
+    <a class="btn" href="{{ url_for('mio_editar') }}">➕ Añadir un número mío</a>
+    <a class="btn sec" href="{{ url_for('conmigo_editar') }}">➕ Me han compartido uno</a>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

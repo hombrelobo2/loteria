@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, ver_foto, boton %}
+{% block titulo %}{{ c.numero }} · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section>
+  <div class="ticket otro">
+    <div class="izq">
+      <div class="adorno">{{ sorteo.nombre }}</div>
+      <div class="numero-grande">{{ c.numero }}</div>
+      <div>Me lo comparte <a href="{{ url_for('persona', pid=c.persona_id) }}" style="color:inherit"><b>{{ c.nombre }}</b></a></div>
+      {% if c.origen %}<div class="peq">{{ c.origen }}</div>{% endif %}
+      {% if c.premio_extra %}<div class="peq" style="margin-top:6px">🧺 {{ c.premio_extra }} · <b>{{ ESTADOS_EXTRA[c.premio_extra_estado] }}</b></div>{% endif %}
+    </div>
+    <div class="der">
+      <div>
+        <div class="grande">{{ c.importe_cent|euros }}</div>
+        <div class="peq">juego yo</div>
+      </div>
+    </div>
+  </div>
+
+  {% if c.premio_cent %}
+  <div class="tarjeta premiado" style="margin-top:14px">
+    <h3>🏆 Me corresponden {{ c.premio_cent|euros }}</h3>
+    <p class="muted">{{ c.premio_decimo_cent|euros }} por décimo{% if c.premio_neto_cent != c.premio_cent %} · <b>{{ c.premio_neto_cent|euros }} neto</b> después de Hacienda{% endif %}.</p>
+    {{ boton(url_for('conmigo_accion', cid=c.id, accion='cobrado'), '✔ Cobrado' if c.cobrado else '💰 Marcar como cobrado',
+             'btn ' ~ ('verde' if c.cobrado else 'oro')) }}
+  </div>
+  {% endif %}
+  {% if c.notas %}<p class="notas">{{ c.notas }}</p>{% endif %}
+
+  <div class="botones acciones-pagina" style="margin-top:14px">
+    {{ boton(url_for('conmigo_accion', cid=c.id, accion='pagado'), '✔ Le he pagado' if c.pagado else '⏳ Le debo ' ~ (c.importe_cent|euros),
+             'btn ' ~ ('verde' if c.pagado else 'oro')) }}
+    {% if c.wa %}<a class="btn wa" href="{{ c.wa }}" target="_blank" rel="noopener">💬 WhatsApp a {{ nombre_corto(c.nombre) }}</a>{% endif %}
+    <a class="btn sec" href="{{ url_for('conmigo_editar', cid=c.id) }}">✏️ Editar</a>
+    {{ boton(url_for('conmigo_accion', cid=c.id, accion='borrar'), '🗑️ Borrar', 'btn fantasma', confirmar='¿Borrar el ' ~ c.numero ~ ' de ' ~ c.nombre ~ '?') }}
+  </div>
+</section>
+
+<section>
+  <div class="titulo-seccion"><h2>Resguardo</h2></div>
+  <div class="tarjeta foto-decimo">
+    {% if c.foto %}
+      {{ ver_foto(c.foto, 'foto-grande') }}
+      <div class="botones" style="justify-content:center; margin-top:12px">
+        <a class="btn sec peq" href="{{ url_for('foto', nombre=c.foto, como=nombre_descarga(c.numero, c.nombre, c.foto)) }}">⬇️ Descargar</a>
+      </div>
+    {% endif %}
+    <form method="post" action="{{ url_for('conmigo_accion', cid=c.id, accion='foto') }}" enctype="multipart/form-data" data-autoenvio
+          {% if c.foto %}style="margin-top:12px"{% endif %}>
+      {{ csrf() }}
+      <input type="file" id="foto" name="foto" accept="image/*,application/pdf" class="oculto-accesible">
+      <label for="foto" class="btn sec {{ 'peq' if c.foto else 'grande' }}" style="font-weight:600">📷 {{ 'Cambiar resguardo' if c.foto else 'Añadir el resguardo' }}</label>
+      {% if not c.foto %}<p class="ayuda centro">La foto o el PDF que te han mandado como prueba de que juegas.</p>{% endif %}
+    </form>
+  </div>
+</section>
+{% endblock %}

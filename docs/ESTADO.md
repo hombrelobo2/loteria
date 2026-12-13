@@ -1,0 +1,47 @@
+# Lotería · Estado del proyecto
+
+Lotería de Navidad de una persona, desde el móvil y en la red local: mis números y con quién los comparto, lo que me comparten, resguardos con foto, WhatsApp y premios.
+
+- **Repo:** https://github.com/hombrelobo2/loteria (GPL-3.0, «Code por Hombrelobo»)
+- **Origen:** infraestructura de Gestión Menú 1.1.1 (Docker, Portainer, entrypoint, copias, Telegram, deploy/); la app es nueva.
+- **Versión actual:** 1.0.0 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
+
+## Despliegue
+
+Portainer en el host Docker 192.168.1.5, puerto **8530** (8500 CestaOLA, 8510 Amigo, 8520 Menú). systemd en el LXC 114: **8003**. Sin dominio ni proxy: `LOTERIA_COOKIE_SECURE=0` por defecto.
+
+Nombres propios: paquete `loteria`, contenedores `loteria` y `loteria-copia`, imagen `loteria:local`, volumen `loteria-datos`, cookie `loteria_sesion`, `/opt/loteria`, `/var/lib/loteria`, `/etc/loteria/loteria.env`.
+
+## Estructura
+
+```
+loteria/__init__.py   create_app(): login, rutas, euros(), a_cent(), WhatsApp, fotos, premios, ajustes, copia, CSV
+loteria/db.py         esquema, sorteo activo, agenda, cuentas (billetes(), compartidos(), resumen()), parte_premio(), neto_decimo()
+loteria/copias.py     .zip con la BD y resguardos/ (exportar/importar), copia previa, huella
+loteria/telegram.py, nocturna.py, programador.py    como en las hermanas
+loteria/templates/    base, _macros, login, error, inicio, mios/{lista, ficha, formulario}, conmigo/{lista, ficha, formulario},
+                      personas, persona, premios, ajustes
+loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.js
+```
+
+## Modelo de datos (importes en céntimos)
+- `ajustes` (título, sorteo activo, Telegram), `sorteos(id, nombre, fecha, precio_decimo_cent)`.
+- `personas(id, nombre, telefono, notas)`: agenda común; se crea sola al escribir un nombre nuevo (sin distinguir mayúsculas).
+- `billetes(sorteo, numero, origen, importe_cent, foto, premio_extra, premio_extra_estado, notas)` + `repartos(billete, persona, importe_cent, pagado, premio_pagado, enviado, notas)`.
+- `compartidos(sorteo, numero, persona, origen, importe_cent, pagado, foto, premio_extra, premio_extra_estado, cobrado, notas)`.
+- `premiados(sorteo, numero, premio_decimo_cent)`.
+
+## Decisiones
+- **Premio a mano** por décimo y número; la parte de cada línea = premio por décimo × importe ÷ precio del décimo, redondeada al céntimo. Se muestra bruto y neto (exentos 40.000 € por décimo, 20 % del resto).
+- **Dinero en dos sentidos:** en mis números, `pagado` = me ha pagado su parte y `premio_pagado` = le he pagado su premio; en lo que me comparten, `pagado` = le he pagado mi parte y `cobrado` = he cobrado mi premio.
+- **WhatsApp:** `wa.me` con el texto; la foto se adjunta a mano (sin HTTPS el móvil no deja compartir archivos). Como es local, los mensajes no llevan enlaces a la app. Pulsar 💬 marca el reparto como «enviado».
+- **Repartos:** no se puede repartir más de lo comprado; un número no se repite en el mismo sorteo (se suma el importe).
+- **Fotos:** reducidas a 1600 px en JPEG (o PDF tal cual) en `/data/resguardos`, nombres `<uuid>.jpg|pdf` y solo se sirven esos.
+- **Sorteos:** varios; todo cuelga del sorteo activo. Borrar uno exige escribir «BORRAR SORTEO» y guarda copia previa.
+- **Telegram:** aviso al guardar premios nuevos o cambiados y copia nocturna (opcional).
+
+## Historial
+
+| Versión | Cambios |
+|---|---|
+| 1.0.0 | Primera versión: mis números con repartos y WhatsApp, me comparten con resguardo, premios bruto/neto, personas, varios sorteos, .zip/CSV, Telegram, Docker (8530) y systemd (8003) |

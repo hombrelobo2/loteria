@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block titulo %}Premios · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section>
+  <div class="titulo-seccion"><h2>Premios</h2>{% if total %}<span class="estado confirmado">Mi parte: {{ total|euros }} · neto {{ total_neto|euros }}</span>{% endif %}</div>
+  <p class="muted">Pon lo que da <b>cada décimo</b> ({{ sorteo.precio_decimo_cent|euros }}) en los números que han salido. La app calcula lo que
+    corresponde a cada uno según lo que juega. Deja en blanco los que no tienen premio.</p>
+  {% if numeros %}
+  <form method="post">
+    {{ csrf() }}
+    <ul class="lista-premios">
+      {% for n in numeros %}
+      <li class="{{ 'con-premio' if n.premio_cent }}">
+        <div>
+          <span class="numero-medio">{{ n.numero }}</span>
+          <div class="peq muted">Juego {{ n.importe_cent|euros }} · {{ n.de }}</div>
+          {% if n.premio_cent %}<div class="peq positivo"><b>Me tocan {{ n.premio_cent|euros }}</b>{% if n.premio_neto_cent != n.premio_cent %} · {{ n.premio_neto_cent|euros }} neto{% endif %}</div>{% endif %}
+        </div>
+        <label class="premio-input"><span class="oculto-accesible">Premio por décimo del {{ n.numero }}</span>
+          <input type="text" name="premio_{{ n.numero }}" inputmode="decimal" value="{{ n.premio_decimo_cent|euros_input }}" placeholder="0">
+          <span>€/décimo</span></label>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if extras %}
+    <h3 style="margin-top:24px">🧺 Premios asociados</h3>
+    <ul class="lista-premios">
+      {% for tabla, x in extras %}
+      <li>
+        <div><span class="numero-medio">{{ x.numero }}</span><div class="peq">{{ x.premio_extra }}</div></div>
+        <select name="extra_{{ tabla }}_{{ x.id }}" style="max-width:150px">
+          {% for k, t in ESTADOS_EXTRA.items() %}<option value="{{ k }}" {{ 'selected' if x.premio_extra_estado == k }}>{{ t|capitalize }}</option>{% endfor %}
+        </select>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <div class="boton-fijo"><button class="btn grande">💾 Guardar premios</button></div>
+  </form>
+  <p class="ayuda">Referencia de Navidad por décimo: Gordo 400.000 €, segundo 125.000 €, tercero 50.000 €, cuartos 20.000 €,
+    quintos 6.000 €, pedrea 100 €, reintegro 20 €. Hacienda retiene el 20 % de lo que pase de 40.000 € por décimo (se muestran el bruto y el neto). Con Telegram configurado, al guardar te llega un aviso con los premios nuevos.</p>
+  {% else %}
+  <p class="vacio">Todavía no juegas ningún número en {{ sorteo.nombre }}.</p>
+  {% endif %}
+</section>
+{% endblock %}

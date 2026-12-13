@@ -1,0 +1,22 @@
+[Unit]
+Description=Lotería - comensales y menú de la comida del grupo
+After=network.target
+
+[Service]
+User=loteria
+Group=loteria
+WorkingDirectory=/opt/loteria
+EnvironmentFile=/etc/loteria/loteria.env
+ExecStart=/opt/loteria/.venv/bin/gunicorn --workers 2 --threads 4 --bind 0.0.0.0:__PUERTO__ --access-logfile - wsgi:app
+Restart=on-failure
+RestartSec=3
+
+# Endurecimiento
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/loteria
+
+[Install]
+WantedBy=multi-user.target

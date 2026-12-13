@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block titulo %}Personas · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section>
+  <div class="titulo-seccion"><h2>Personas</h2><span class="muted">Cuentas de {{ sorteo.nombre }}</span></div>
+  <ul class="lista-personas">
+    {% for p in personas %}{% set c = cuentas.get(p.id) %}
+    <li>
+      <a href="{{ url_for('persona', pid=p.id) }}" class="tarjeta fila-persona">
+        <div>
+          <b>{{ p.nombre }}</b>
+          <div class="peq muted">{{ p.telefono or 'sin móvil' }}{% if c %} · {{ c.repartos|length }} le comparto · {{ c.compartidos|length }} me comparte{% endif %}</div>
+        </div>
+        <div class="saldos">
+          {% if c and c.me_debe %}<span class="estado pendiente">me debe {{ c.me_debe|euros }}</span>{% endif %}
+          {% if c and c.le_debo %}<span class="estado rechazado">le debo {{ c.le_debo|euros }}</span>{% endif %}
+          {% if c and c.premio_le_debo %}<span class="estado rechazado">🏆 le debo {{ c.premio_le_debo|euros }}</span>{% endif %}
+          {% if c and c.premio_me_debe %}<span class="estado pendiente">🏆 me debe {{ c.premio_me_debe|euros }}</span>{% endif %}
+          {% if c and not (c.me_debe or c.le_debo or c.premio_le_debo or c.premio_me_debe) %}<span class="estado confirmado">en paz</span>{% endif %}
+        </div>
+      </a>
+    </li>
+    {% else %}
+    <li class="vacio">La agenda se rellena sola al compartir números. También puedes añadir a alguien aquí.</li>
+    {% endfor %}
+  </ul>
+</section>
+<section>
+  <form method="post" class="tarjeta">
+    {{ csrf() }}
+    <h3>➕ Añadir persona</h3>
+    <div class="dos-col">
+      <div class="campo"><label for="nombre">Nombre</label><input type="text" id="nombre" name="nombre" maxlength="60" required></div>
+      <div class="campo"><label for="telefono">Móvil</label><input type="tel" id="telefono" name="telefono" maxlength="20" placeholder="600 123 456"></div>
+    </div>
+    <button class="btn">Añadir</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block titulo %}{{ p.nombre }} · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section>
+  <div class="titulo-seccion"><h2>{{ p.nombre }}</h2>
+    {% if telefono_wa(p.telefono) %}<a class="btn wa" href="https://wa.me/{{ telefono_wa(p.telefono) }}" target="_blank" rel="noopener">💬 WhatsApp</a>{% endif %}</div>
+  {% if c %}
+  <div class="cifras">
+    <div class="cifra"><b>{{ c.me_debe|euros }}</b><span>me debe</span></div>
+    <div class="cifra"><b>{{ c.le_debo|euros }}</b><span>le debo</span></div>
+    {% if c.premio_le_debo or c.premio_me_debe %}
+    <div class="cifra"><b>{{ c.premio_le_debo|euros }}</b><span>🏆 premio que le debo</span></div>
+    <div class="cifra"><b>{{ c.premio_me_debe|euros }}</b><span>🏆 premio que me debe</span></div>
+    {% endif %}
+  </div>
+  {% if c.me_debe and c.le_debo %}<p class="aviso info" style="margin-top:12px">Si os compensáis: {{ 'te debe' if c.me_debe > c.le_debo else 'le debes' }} <b>{{ (c.me_debe - c.le_debo)|abs|euros }}</b>.</p>{% endif %}
+
+  {% if c.repartos %}
+  <h3 style="margin-top:22px">Le comparto</h3>
+  <ul class="lista-pendientes">
+    {% for b, r in c.repartos %}
+    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ r.id }}"><span class="num-mini">{{ b.numero }}</span> {{ r.importe_cent|euros }}
+      <span class="estado {{ 'confirmado' if r.pagado else 'pendiente' }}">{{ 'pagado' if r.pagado else 'sin pagar' }}</span>
+      {% if r.premio_cent %}<span class="estado {{ 'confirmado' if r.premio_pagado else 'rechazado' }}">🏆 {{ r.premio_cent|euros }}</span>{% endif %}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if c.compartidos %}
+  <h3 style="margin-top:22px">Me comparte</h3>
+  <ul class="lista-pendientes">
+    {% for x in c.compartidos %}
+    <li><a href="{{ url_for('conmigo_ficha', cid=x.id) }}"><span class="num-mini">{{ x.numero }}</span> {{ x.importe_cent|euros }}
+      <span class="estado {{ 'confirmado' if x.pagado else 'rechazado' }}">{{ 'pagado' if x.pagado else 'le debo' }}</span>
+      {% if x.premio_cent %}<span class="estado {{ 'confirmado' if x.cobrado else 'pendiente' }}">🏆 {{ x.premio_cent|euros }}</span>{% endif %}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% else %}<p class="muted">No tiene nada en {{ sorteo.nombre }}.</p>{% endif %}
+  <div class="botones" style="margin-top:14px"><a class="btn sec" href="{{ url_for('conmigo_editar', persona=p.nombre) }}">➕ Me ha compartido un número</a></div>
+</section>
+<section>
+  <form method="post" class="tarjeta">
+    {{ csrf() }}
+    <h3>✏️ Datos</h3>
+    <div class="dos-col">
+      <div class="campo"><label for="nombre">Nombre</label><input type="text" id="nombre" name="nombre" maxlength="60" required value="{{ p.nombre }}"></div>
+      <div class="campo"><label for="telefono">Móvil</label><input type="tel" id="telefono" name="telefono" maxlength="20" value="{{ p.telefono }}" placeholder="600 123 456">
+        {% if p.telefono and not telefono_wa(p.telefono) %}<div class="repetido">⚠ Este móvil no vale para WhatsApp</div>{% endif %}</div>
+    </div>
+    <div class="campo"><label for="notas">Notas</label><textarea id="notas" name="notas" maxlength="400" style="min-height:70px">{{ p.notas }}</textarea></div>
+    <div class="botones">
+      <button class="btn" name="accion" value="guardar">💾 Guardar</button>
+      <button class="btn fantasma" name="accion" value="borrar" formnovalidate data-confirmar-boton="¿Borrar a {{ p.nombre }} de la agenda?">🗑️ Borrar</button>
+    </div>
+  </form>
+</section>
+{% endblock %}
