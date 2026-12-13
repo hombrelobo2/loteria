@@ -27,8 +27,8 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 ## Modelo de datos (importes en céntimos)
 - `ajustes` (título, sorteo activo, Telegram), `sorteos(id, nombre, fecha, precio_decimo_cent)`.
 - `personas(id, nombre, telefono, notas, token)`: agenda común; se crea sola al escribir un nombre nuevo (sin distinguir mayúsculas).
-- `billetes(sorteo, numero, origen, importe_cent, foto, premio_extra, premio_extra_estado, notas)` + `repartos(billete, persona, importe_cent, tipo, pagado, premio_pagado, enviado, confirmado, confirmado_en, notas)`.
-- `compartidos(sorteo, numero, persona, origen, importe_cent, tipo, pagado, confirmado, confirmado_en, foto, premio_extra, premio_extra_estado, cobrado, notas)`.
+- `billetes(sorteo, numero, alias, origen, importe_cent, foto, premio_extra, premio_extra_estado, notas)` + `repartos(billete, persona, importe_cent, tipo, pagado, premio_pagado, enviado, confirmado, confirmado_en, notas)`.
+- `compartidos(sorteo, numero, alias, persona, origen, importe_cent, tipo, pagado, confirmado, confirmado_en, foto, premio_extra, premio_extra_estado, cobrado, notas)`.
 - `premiados(sorteo, numero, premio_decimo_cent)`.
 
 ## Decisiones
@@ -48,5 +48,5 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 
 | Versión | Cambios |
 |---|---|
-| 1.1.0 | Balance por persona (vendido / cambiado / regalado + premios), un solo WhatsApp por persona, enlace personal para confirmar cada participación, chip «premio asociado» |
+| 1.1.0 | Balance por persona (vendido / cambiado / regalado + premios), un solo WhatsApp por persona, enlace personal para confirmar cada participación, pseudónimo de cada número (p. ej. «12423 OFICINA»), chip «premio asociado» |
 | 1.0.0 | Primera versión: mis números con repartos y WhatsApp, me comparten con resguardo, premios bruto/neto, personas, varios sorteos, .zip/CSV, Telegram, Docker (8530) y systemd (8003) |

@@ -7,7 +7,7 @@
   <div class="ticket">
     <div class="izq">
       <div class="adorno">{{ sorteo.nombre }}</div>
-      <div class="numero-grande">{{ b.numero }}</div>
+      <div class="numero-grande">{{ b.numero }}{{ alias(b) }}</div>
       <div>{{ b.origen or 'Sin origen' }}</div>
       {% if b.premio_extra %}<div class="peq" style="margin-top:6px">🧺 {{ b.premio_extra }} · <b>{{ ESTADOS_EXTRA[b.premio_extra_estado] }}</b></div>{% endif %}
     </div>

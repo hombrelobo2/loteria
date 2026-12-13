@@ -31,6 +31,12 @@ TIPO_DOY = {"vendido": "💶 Vendido", "cambiado": "🔁 Cambiado", "regalado": 
 TIPO_RECIBO = {"vendido": "💶 Lo pago", "cambiado": "🔁 Cambio", "regalado": "🎁 Me lo regala"}
 
 
+def num(x):
+    """Número con su pseudónimo, para textos: «12423 OFICINA»."""
+    a = (x["alias"] if "alias" in x.keys() else "") or ""
+    return f"{x['numero']} {a.upper()}" if a else x["numero"]
+
+
 def tipo_valido(texto):
     return texto if texto in D.TIPOS else "vendido"
 
@@ -132,6 +138,13 @@ def decimos_txt(importe_cent, precio_cent):
     return f"{importe_cent / precio_cent:.2f}".replace(".", ",") + " décimos"
 
 
+def html_alias(x):
+    """<span class="alias">OFICINA</span> para poner dentro del número (hereda su tamaño)."""
+    from markupsafe import Markup, escape
+    a = (x.get("alias") if hasattr(x, "get") else x["alias"]) or ""
+    return Markup(f' <span class="alias">{escape(a)}</span>') if a else ""
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
     app.config.update(
@@ -158,7 +171,7 @@ def create_app(test_config=None):
     app.config["VERSION"], app.config["COMMIT"] = version()
     app.jinja_env.globals.update(version=app.config["VERSION"], commit=app.config["COMMIT"], repo=REPO,
                                  telefono_wa=telefono_wa, nombre_corto=nombre_corto, ESTADOS_EXTRA=ESTADOS_EXTRA,
-                                 CHIP_EXTRA=CHIP_EXTRA, TIPO_DOY=TIPO_DOY, TIPO_RECIBO=TIPO_RECIBO,
+                                 CHIP_EXTRA=CHIP_EXTRA, alias=html_alias, TIPO_DOY=TIPO_DOY, TIPO_RECIBO=TIPO_RECIBO,
                                  decimos_txt=decimos_txt)
     app.jinja_env.filters["euros"] = euros
     app.jinja_env.filters["euros_input"] = lambda c: (euros(c)[:-2] if c else "")
@@ -278,7 +291,7 @@ def create_app(test_config=None):
         s = sorteo()
         lineas = [f"🎄 *{aj()['titulo']} · {s['nombre']}*", ""]
         if premio:
-            lineas += [f"🎉 Hola {nombre_corto(r['nombre'])}, ¡el *{b['numero']}* tiene premio!",
+            lineas += [f"🎉 Hola {nombre_corto(r['nombre'])}, ¡el *{num(b)}* tiene premio!",
                        f"Ha salido con {euros(b['premio_decimo_cent'])} por décimo.",
                        f"Tú juegas {euros(r['importe_cent'])}, así que te corresponden *{euros(r['premio_cent'])}*"
                        + (f" ({euros(r['premio_neto_cent'])} después de Hacienda)." if r["premio_neto_cent"] != r["premio_cent"] else ".")]
@@ -287,7 +300,7 @@ def create_app(test_config=None):
         else:
             dec = decimos_txt(r["importe_cent"], s["precio_decimo_cent"])
             lineas += [f"Hola {nombre_corto(r['nombre'])}, te confirmo tu participación:",
-                       f"🎟️ Número *{b['numero']}*",
+                       f"🎟️ Número *{num(b)}*",
                        f"💶 Juegas *{euros(r['importe_cent'])}*" + (f" ({dec})" if dec and "," not in dec else "")]
             if b["origen"]:
                 lineas.append(f"🏪 {b['origen']}")
@@ -321,7 +334,7 @@ def create_app(test_config=None):
             lineas += ["", "🎟️ *Mis números en los que juegas*"]
             for b, r, _s in c["repartos"]:
                 extra = f" · 🧺 {b['premio_extra']}" if b["premio_extra"] else ""
-                lineas.append(f"• *{b['numero']}*: {euros(r['importe_cent'])}"
+                lineas.append(f"• *{num(b)}*: {euros(r['importe_cent'])}"
                               + (f" ({b['origen']})" if b["origen"] else "") + extra)
                 lineas.append("   " + linea_pago(r))
                 if r["premio_cent"]:
@@ -331,7 +344,7 @@ def create_app(test_config=None):
             for x, _s in c["compartidos"]:
                 estado = {"regalado": "🎁 me lo regalas", "cambiado": "🔁 cambio"}.get(
                     x["tipo"], "✅ pagado" if x["pagado"] else "⏳ te lo debo")
-                lineas.append(f"• *{x['numero']}*: {euros(x['importe_cent'])} · {estado}")
+                lineas.append(f"• *{num(x)}*: {euros(x['importe_cent'])} · {estado}")
                 if x["premio_cent"]:
                     lineas.append(f"   🏆 Premio: {euros(x['premio_cent'])}" + (" ✅ cobrado" if x["cobrado"] else ""))
         lineas.append("")
@@ -354,18 +367,18 @@ def create_app(test_config=None):
         s = sorteo()
         hola = f"Hola {nombre_corto(c['nombre'])}"
         if c["premio_cent"] and not c["cobrado"]:
-            return (f"🎉 {hola}, ¡el *{c['numero']}* tiene premio! ({s['nombre']})\n"
+            return (f"🎉 {hola}, ¡el *{num(c)}* tiene premio! ({s['nombre']})\n"
                     f"Yo juego {euros(c['importe_cent'])}, así que me corresponden *{euros(c['premio_cent'])}*"
                     + (f" ({euros(c['premio_neto_cent'])} después de Hacienda). " if c["premio_neto_cent"] != c["premio_cent"] else ". ")
                     + 
                     f"¿Cuándo nos vemos para cobrarlo?")
         if c["tipo"] == "vendido" and not c["pagado"]:
-            return (f"{hola}, te debo {euros(c['importe_cent'])} del *{c['numero']}* ({s['nombre']}). "
+            return (f"{hola}, te debo {euros(c['importe_cent'])} del *{num(c)}* ({s['nombre']}). "
                     f"¿Cómo te lo paso?" + ("" if c["foto"] else " Y si puedes, mándame foto del resguardo. ¡Gracias!"))
         if not c["foto"]:
-            return (f"{hola}, ¿me mandas foto del resguardo del *{c['numero']}* ({s['nombre']})? "
+            return (f"{hola}, ¿me mandas foto del resguardo del *{num(c)}* ({s['nombre']})? "
                     f"Juego {euros(c['importe_cent'])}. ¡Gracias!")
-        return f"{hola}, sobre el *{c['numero']}* ({s['nombre']}): "
+        return f"{hola}, sobre el *{num(c)}* ({s['nombre']}): "
 
     # ---------------------------------------------------------------- entrar
     @app.route("/entrar", methods=["GET", "POST"])
@@ -419,7 +432,7 @@ def create_app(test_config=None):
     def leer_billete(form):
         datos = {"numero": numero_valido(form.get("numero")), "origen": limpiar(form.get("origen")),
                  "importe_cent": a_cent(form.get("importe")), "premio_extra": limpiar(form.get("premio_extra"), 200),
-                 "notas": limpiar_texto(form.get("notas"))}
+                 "notas": limpiar_texto(form.get("notas")), "alias": limpiar(form.get("alias"), 20)}
         estado = form.get("premio_extra_estado", "pendiente")
         datos["premio_extra_estado"] = estado if estado in ESTADOS_EXTRA else "pendiente"
         errores = []
@@ -448,7 +461,7 @@ def create_app(test_config=None):
             foto_ = guardar_foto(request.files.get("foto"))
             if foto_ is False:
                 return render_template("mios/formulario.html", b=b, f=request.form, origenes=D.origenes(sorteo()["id"]))
-            campos = ("numero", "origen", "importe_cent", "premio_extra", "premio_extra_estado", "notas")
+            campos = ("numero", "alias", "origen", "importe_cent", "premio_extra", "premio_extra_estado", "notas")
             if b:
                 db.execute(f"UPDATE billetes SET {', '.join(c + '=?' for c in campos)} WHERE id=?",
                            [datos[c] for c in campos] + [bid])
@@ -575,7 +588,8 @@ def create_app(test_config=None):
             datos = {"numero": numero_valido(fm.get("numero")), "origen": limpiar(fm.get("origen")),
                      "importe_cent": a_cent(fm.get("importe")), "premio_extra": limpiar(fm.get("premio_extra"), 200),
                      "notas": limpiar_texto(fm.get("notas")), "pagado": 1 if fm.get("pagado") else 0,
-                     "cobrado": 1 if fm.get("cobrado") else 0, "tipo": tipo_valido(fm.get("tipo"))}
+                     "cobrado": 1 if fm.get("cobrado") else 0, "tipo": tipo_valido(fm.get("tipo")),
+                     "alias": limpiar(fm.get("alias"), 20)}
             if datos["tipo"] == "regalado":
                 datos["pagado"] = 0
             estado = fm.get("premio_extra_estado", "pendiente")
@@ -594,7 +608,7 @@ def create_app(test_config=None):
                 return render_template("conmigo/formulario.html", f=fm, **ctx)
             datos["persona_id"] = D.persona_por_nombre(fm.get("persona"), limpiar_telefono(fm.get("telefono")))
             campos = ("numero", "persona_id", "origen", "importe_cent", "premio_extra", "premio_extra_estado",
-                      "notas", "pagado", "cobrado", "tipo")
+                      "notas", "pagado", "cobrado", "tipo", "alias")
             db = D.get_db()
             if c:
                 db.execute(f"UPDATE compartidos SET {', '.join(k + '=?' for k in campos)} WHERE id=?",
@@ -843,7 +857,7 @@ def create_app(test_config=None):
         for n, p in sorted(nuevos.items()):
             j = jugados.get(n)
             parte = D.parte_premio(p, j["importe_cent"], s["precio_decimo_cent"]) if j else 0
-            lineas.append(f"<b>{n}</b>: {euros(p)} por décimo" + (f" · juegas {euros(j['importe_cent'])} → {euros(parte)}" if j else ""))
+            lineas.append(f"<b>{e(num(j)) if j else n}</b>: {euros(p)} por décimo" + (f" · juegas {euros(j['importe_cent'])} → {euros(parte)}" if j else ""))
         r = D.resumen(s)
         lineas.append(f"\nMi parte en total: <b>{euros(r['premio_mio_cent'])}</b> ({euros(r['premio_mio_neto_cent'])} neto)")
         telegram.enviar_en_segundo_plano(a["telegram_token"], a["telegram_chats"], "\n".join(lineas))

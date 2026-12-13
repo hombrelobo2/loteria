@@ -9,10 +9,10 @@
   {% if compartidos|length > 4 %}<input type="search" class="buscador" placeholder="🔍 Buscar número, sitio o persona" data-buscar=".lista-numeros > li">{% endif %}
   <ul class="lista-numeros">
     {% for c in compartidos %}
-    <li data-texto="{{ c.numero }} {{ c.origen }} {{ c.nombre }}">
+    <li data-texto="{{ c.numero }} {{ c.alias }} {{ c.origen }} {{ c.nombre }}">
       <a class="decimo otro{{ ' con-premio' if c.premio_cent }}" href="{{ url_for('conmigo_ficha', cid=c.id) }}">
         <div class="decimo-izq">
-          <div class="numero">{{ c.numero }}</div>
+          <div class="numero">{{ c.numero }}{{ alias(c) }}</div>
           <div class="decimo-origen">de <b>{{ c.nombre }}</b>{% if c.origen %} · {{ c.origen }}{% endif %}</div>
         </div>
         <div class="decimo-der">

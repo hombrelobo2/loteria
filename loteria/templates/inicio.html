@@ -62,7 +62,7 @@
   <div class="titulo-seccion"><h2>Me deben</h2><span class="muted">{{ r.por_cobrar_cent|euros }}</span></div>
   <ul class="lista-pendientes">
     {% for b, x in me_deben %}
-    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ x.id }}"><span class="num-mini">{{ b.numero }}</span> <b>{{ x.nombre }}</b>
+    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ x.id }}"><span class="num-mini">{{ b.numero }}{{ alias(b) }}</span> <b>{{ x.nombre }}</b>
       <span class="importe-mini">{{ x.importe_cent|euros }}</span></a></li>
     {% endfor %}
   </ul>
@@ -74,7 +74,7 @@
   <div class="titulo-seccion"><h2>Debo yo</h2><span class="muted">{{ r.por_pagar_cent|euros }}</span></div>
   <ul class="lista-pendientes">
     {% for c in debo %}
-    <li><a href="{{ url_for('conmigo_ficha', cid=c.id) }}"><span class="num-mini">{{ c.numero }}</span> <b>{{ c.nombre }}</b>
+    <li><a href="{{ url_for('conmigo_ficha', cid=c.id) }}"><span class="num-mini">{{ c.numero }}{{ alias(c) }}</span> <b>{{ c.nombre }}</b>
       <span class="importe-mini">{{ c.importe_cent|euros }}</span></a></li>
     {% endfor %}
   </ul>
@@ -86,7 +86,7 @@
   <div class="titulo-seccion"><h2>Resguardos sin enviar</h2><span class="muted">{{ sin_enviar|length }}</span></div>
   <ul class="lista-pendientes">
     {% for b, x in sin_enviar %}
-    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ x.id }}"><span class="num-mini">{{ b.numero }}</span> <b>{{ x.nombre }}</b>
+    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ x.id }}"><span class="num-mini">{{ b.numero }}{{ alias(b) }}</span> <b>{{ x.nombre }}</b>
       <span class="importe-mini">💬</span></a></li>
     {% endfor %}
   </ul>
@@ -99,7 +99,7 @@
   <ul class="lista-pendientes">
     {% for x in r.extras %}
     <li><a href="{{ url_for('mio', bid=x.id) if x.repartos is defined else url_for('conmigo_ficha', cid=x.id) }}">
-      <span class="num-mini">{{ x.numero }}</span> {{ x.premio_extra }}
+      <span class="num-mini">{{ x.numero }}{{ alias(x) }}</span> {{ x.premio_extra }}
       <span class="estado {{ 'confirmado' if x.premio_extra_estado == 'tocado' else ('rechazado' if x.premio_extra_estado == 'no' else 'pendiente') }}">{{ ESTADOS_EXTRA[x.premio_extra_estado] }}</span></a></li>
     {% endfor %}
   </ul>
