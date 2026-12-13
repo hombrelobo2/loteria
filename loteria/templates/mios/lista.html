@@ -23,10 +23,10 @@
       </a>
       <div class="decimo-pie">
         {% if b.repartos %}
-          {% for r in b.repartos %}<span class="chip-reparto {{ 'pagado' if r.pagado else 'debe' }}" title="{{ 'Pagado' if r.pagado else 'Pendiente de pago' }}">{{ '✔' if r.pagado else '⏳' }} {{ nombre_corto(r.nombre) }} {{ r.importe_cent|euros }}{% if r.enviado %} 💬{% endif %}</span>{% endfor %}
+          {% for r in b.repartos %}{% if r.tipo == 'vendido' %}<span class="chip-reparto {{ 'pagado' if r.pagado else 'debe' }}" title="{{ 'Pagado' if r.pagado else 'Pendiente de pago' }}">{{ '✔' if r.pagado else '⏳' }}{% else %}<span class="chip-reparto {{ r.tipo }}" title="{{ TIPO_DOY[r.tipo][2:] }}">{{ TIPO_DOY[r.tipo][:1] }}{% endif %} {{ nombre_corto(r.nombre) }} {{ r.importe_cent|euros }}{% if r.enviado %} 💬{% endif %}</span>{% endfor %}
           <span class="chip-reparto yo">Yo {{ b.mio_cent|euros }}</span>
         {% else %}<span class="muted peq">Solo mío</span>{% endif %}
-        {% if b.premio_extra %}<span class="chip-reparto extra">🧺 {{ ESTADOS_EXTRA[b.premio_extra_estado] }}</span>{% endif %}
+        {% if b.premio_extra %}<span class="chip-reparto extra">🧺 {{ CHIP_EXTRA[b.premio_extra_estado] }}</span>{% endif %}
         {% if b.premio_cent %}<span class="chip-reparto premio">🏆 {{ b.premio_cent|euros }}</span>{% endif %}
       </div>
     </li>

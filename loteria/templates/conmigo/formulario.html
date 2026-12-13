@@ -21,7 +21,12 @@
       <input type="text" id="origen" name="origen" maxlength="120" list="lista-origenes" value="{{ f.origen or '' }}"
              placeholder="Trabajo, peña, administración…">
       <datalist id="lista-origenes">{% for o in origenes %}<option value="{{ o }}">{% endfor %}</datalist></div>
-    <div class="campo">
+    <div class="campo"><label>Cómo me lo da</label>
+      <div class="opciones-cuenta fila-3" data-tipo>
+        {% for k, t in TIPO_RECIBO.items() %}<label><input type="radio" name="tipo" value="{{ k }}" {{ 'checked' if (f.tipo or 'vendido') == k }}> {{ t }}</label>{% endfor %}
+      </div>
+      <p class="ayuda">🔁 Cambio: a cambio de parte de un número mío (apúntalo también en ese número como «Cambiado»).</p></div>
+    <div class="campo" data-solo-vendido>
       <label class="casilla"><input type="checkbox" name="pagado" value="1" {{ 'checked' if f.pagado }}>
         <span>Ya le he pagado mi parte<small>Si no, queda como dinero que debo.</small></span></label>
     </div>

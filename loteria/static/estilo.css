@@ -443,3 +443,18 @@ form.en-linea { display: inline; }
 .premio-input { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; color: var(--suave); font-size: .85rem; }
 .premio-input input { width: 120px; text-align: right; font-weight: 700; }
 .boton-fijo { position: sticky; bottom: 0; padding: 12px 0; background: linear-gradient(transparent, var(--fondo) 30%); margin-top: 12px; }
+
+/* 1.1.0 · tipos de participación, balance por persona y confirmaciones */
+.chip-reparto.cambiado { background: #eef3fa; border-color: #b9cbe6; color: var(--vino); }
+.chip-reparto.regalado { background: #fdf0f6; border-color: #eec3d8; color: #8a2453; }
+.chip-reparto.no-confirmado { background: #fdecea; border-color: #f0b8b2; color: var(--rojo); }
+.balance { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 16px; }
+.balance b { font-family: var(--serif); font-size: 2rem; line-height: 1.1; }
+.balance.me-debe b { color: var(--abeto); }
+.balance.le-debo b { color: var(--rojo); }
+.balance.en-paz b { color: var(--suave); }
+.lista-pendientes .chip-reparto { margin-left: 0; }
+.libro.balance-detalle .fila dt { white-space: normal; flex: 1; }
+.libro.balance-detalle .fila .puntos { display: none; }
+.opciones-cuenta[data-tipo] > label { min-width: 0; padding: 8px; gap: 6px; font-size: .9rem; flex-wrap: wrap; justify-content: center; text-align: center; }
+.opciones-cuenta[data-tipo] { gap: 6px; }

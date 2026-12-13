@@ -21,8 +21,9 @@
         </div>
       </a>
       <div class="decimo-pie">
-        <span class="chip-reparto {{ 'pagado' if c.pagado else 'debe' }}">{{ '✔ Pagado' if c.pagado else '⏳ Le debo ' ~ (c.importe_cent|euros) }}</span>
-        {% if c.premio_extra %}<span class="chip-reparto extra">🧺 {{ ESTADOS_EXTRA[c.premio_extra_estado] }}</span>{% endif %}
+        {% if c.tipo == 'vendido' %}<span class="chip-reparto {{ 'pagado' if c.pagado else 'debe' }}">{{ '✔ Pagado' if c.pagado else '⏳ Le debo ' ~ (c.importe_cent|euros) }}</span>
+        {% else %}<span class="chip-reparto {{ c.tipo }}">{{ TIPO_RECIBO[c.tipo] }}</span>{% endif %}
+        {% if c.premio_extra %}<span class="chip-reparto extra">🧺 {{ CHIP_EXTRA[c.premio_extra_estado] }}</span>{% endif %}
         {% if c.premio_cent %}<span class="chip-reparto {{ 'pagado' if c.cobrado else 'premio' }}">🏆 {{ c.premio_cent|euros }} {{ 'cobrado' if c.cobrado else 'a cobrar' }}</span>{% endif %}
       </div>
     </li>

@@ -116,7 +116,7 @@ def test_flujo_completo():
     r = c.get("/")
     assert "Me deben" not in r.text and "Debo yo" in r.text
     r = c.get("/personas")
-    assert "le debo 5 €" in r.text
+    assert "le debes 5 €" in r.text
 
     # Premios: el gordo al 07345 y la pedrea al 11111
     r = c.get("/premios")
@@ -168,7 +168,92 @@ def test_flujo_completo():
     assert c.get("/salir").status_code == 302 and c.get("/mios").status_code == 302
 
 
+def test_balance_tipos_y_enlace():
+    tmp = tempfile.mkdtemp()
+    app = create_app({"DATA_DIR": tmp, "PASSWORD": "s", "SECRET_KEY": "x", "TESTING": True,
+                      "URL_BASE": "http://192.168.1.5:8530"})
+    c = app.test_client()
+    tok = _csrf(c.get("/entrar").text)
+    c.post("/entrar", data={"_csrf": tok, "clave": "s"})
+    tok = _csrf(c.get("/ajustes").text)
+    r = c.post("/mios/nuevo", data={"_csrf": tok, "numero": "12345", "importe": "60", "premio_extra": "Cesta"})
+    bid = int(r.headers["Location"].rstrip("/").split("/")[-1])
+    assert "premio asociado" in c.get("/mios").text and ">🧺 pendiente<" not in c.get("/mios").text
+    # A Eva: 10 € vendidos, 10 € cambiados (ella me cambia 5 €) y 5 € regalados
+    for imp, tipo in (("10", "vendido"), ("10", "cambiado"), ("5", "regalado")):
+        c.post(f"/mios/{bid}/repartir", data={"_csrf": tok, "persona": "Eva", "telefono": "600 00 00 01",
+                                              "importe": imp, "tipo": tipo, "pagado": "1" if tipo == "regalado" else ""})
+    c.post("/conmigo/nuevo", data={"_csrf": tok, "numero": "54321", "persona": "eva", "importe": "5", "tipo": "cambiado"})
+    with app.app_context():
+        s = D.sorteo_activo()
+        x = next(iter(D.balance_personas([s]).values()))
+        res = D.resumen(s)
+    assert x["me_debe"] == 1000 and x["cambio_dif"] == 500 and x["regalo_doy"] == 500 and x["neto"] == 1500
+    assert res["por_cobrar_cent"] == 1000 and res["por_pagar_cent"] == 0      # cambios y regalos no son deuda
+    assert all(r["pagado"] == 0 for r in D_repartos(app))                    # un regalo nunca queda «pagado»
+    r = c.get("/personas")
+    assert "te debe 15 €" in r.text
+    pid = x["repartos"][0][1]["persona_id"]
+    r = c.get(f"/personas/{pid}")
+    assert "Te debe 15 €" in r.text and "Regalos" in r.text and "192.168.1.5:8530/p/" in r.text
+    # Un solo WhatsApp con todo y el enlace
+    r = c.post(f"/personas/{pid}/whatsapp", data={"_csrf": tok})
+    texto = unquote(r.headers["Location"])
+    assert texto.count("*12345*") == 3 and "*54321*" in texto and "me debes 15 €" in texto and "/p/" in texto
+    assert "🎁 Es un regalo" in texto
+    assert all(r["enviado"] for r in D_repartos(app))
+    # Enlace personal: sin contraseña, solo lo suyo
+    enlace = re.search(r"/p/[A-Za-z0-9_-]+", texto).group(0)
+    p = app.test_client()
+    r = p.get(enlace)
+    assert r.status_code == 200 and "12345" in r.text and "Mis números" not in r.text
+    assert p.get("/personas").status_code == 302 and p.get("/p/" + "x" * 24).status_code == 404
+    rid = D_repartos(app)[0]["id"]
+    ptok = _csrf(r.text)
+    assert p.post(f"{enlace}/r/{rid}/si", data={"_csrf": ptok}).status_code == 302
+    assert p.post(f"{enlace}/r/9999/si", data={"_csrf": ptok}).status_code == 404
+    assert D_repartos(app)[0]["confirmado"] == 1
+    assert "confirmado" in c.get(f"/personas/{pid}").text
+    # Cambiar el importe deshace la confirmación; cambiar el enlace invalida el viejo
+    c.post(f"/reparto/{rid}/editar", data={"_csrf": tok, "importe": "15", "tipo": "vendido"})
+    assert D_repartos(app)[0]["confirmado"] is None
+    c.post(f"/personas/{pid}", data={"_csrf": tok, "accion": "enlace_nuevo"})
+    assert p.get(enlace).status_code == 404
+
+
+def D_repartos(app):
+    with app.app_context():
+        return [dict(r) for r in D.get_db().execute("SELECT * FROM repartos ORDER BY id")]
+
+
+def test_migracion_sin_perder_datos():
+    """Una base de datos de la 1.0.0 (sin tipo, confirmado ni token) se actualiza sola y conserva todo."""
+    import sqlite3
+    tmp = tempfile.mkdtemp()
+    viejo = D.SCHEMA.replace("    tipo TEXT NOT NULL DEFAULT 'vendido',       -- vendido / cambiado / regalado (ver TIPOS)\n", "")
+    viejo = re.sub(r"    confirmado INTEGER,.*\n    confirmado_en TEXT,\n", "", viejo)
+    viejo = viejo.replace("    notas TEXT NOT NULL DEFAULT '',\n    token TEXT", "    notas TEXT NOT NULL DEFAULT ''")
+    con = sqlite3.connect(os.path.join(tmp, D.ARCHIVO_BD))
+    con.executescript(viejo)
+    con.executescript("INSERT INTO sorteos (nombre, fecha) VALUES ('Navidad 2026', '2026-12-22');"
+                      "INSERT INTO personas (nombre) VALUES ('Ana');"
+                      "INSERT INTO billetes (sorteo_id, numero, importe_cent) VALUES (1, '00001', 2000);"
+                      "INSERT INTO repartos (billete_id, persona_id, importe_cent) VALUES (1, 1, 500);"
+                      "INSERT INTO compartidos (sorteo_id, numero, persona_id, importe_cent) VALUES (1, '00002', 1, 300);")
+    con.commit()
+    assert "tipo" not in {r[1] for r in con.execute("PRAGMA table_info(repartos)")}
+    con.close()
+    app = create_app({"DATA_DIR": tmp, "PASSWORD": "s", "SECRET_KEY": "x", "TESTING": True})
+    with app.app_context():
+        r = dict(D.get_db().execute("SELECT * FROM repartos").fetchone())
+        b = D.balance_personas([D.sorteo_activo()])[1]
+    assert r["tipo"] == "vendido" and r["importe_cent"] == 500 and r["confirmado"] is None
+    assert b["neto"] == 200
+
+
 if __name__ == "__main__":
     test_utilidades()
     test_flujo_completo()
+    test_balance_tipos_y_enlace()
+    test_migracion_sin_perder_datos()
     print("✅ Todo bien")

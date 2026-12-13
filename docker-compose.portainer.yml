@@ -5,6 +5,7 @@
 #
 # Variables opcionales en «Environment variables» de Portainer:
 #   LOTERIA_ADMIN_PASSWORD   contraseña para entrar (si no la pones, se genera y sale en el registro del contenedor «loteria»)
+#   LOTERIA_URL_BASE         dirección con la que se mandan los enlaces personales para confirmar (por defecto http://192.168.1.5:8530)
 
 x-loteria: &loteria
   build:
@@ -19,6 +20,7 @@ x-loteria: &loteria
     LOTERIA_DATA: /data
     LOTERIA_ADMIN_PASSWORD: ${LOTERIA_ADMIN_PASSWORD:-}
     LOTERIA_COOKIE_SECURE: "0"                            # 0: se entra por http://IP:8530 en la red local. 1 solo si pones HTTPS delante
+    LOTERIA_URL_BASE: ${LOTERIA_URL_BASE:-http://192.168.1.5:8530}   # dirección de los enlaces personales (solo abren desde la red de casa)
     LOTERIA_COPIA_HORA: "03:20"
   volumes:
     - loteria-datos:/data
