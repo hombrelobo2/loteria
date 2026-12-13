@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Lotería para Portainer (Stacks → Add stack → Web editor, o Repository con este archivo).
+# La imagen se construye directamente desde GitHub: no hace falta clonar nada.
+# Solo red local: se entra por http://IP-del-host:8530. Cambia solo lo marcado con  <-- CAMBIA
+#
+# Variables opcionales en «Environment variables» de Portainer:
+#   LOTERIA_ADMIN_PASSWORD   contraseña para entrar (si no la pones, se genera y sale en el registro del contenedor «loteria»)
+
+x-loteria: &loteria
+  build:
+    context: https://github.com/hombrelobo2/loteria.git#main
+  image: loteria:local
+  pull_policy: build            # construir siempre, nunca buscar en Docker Hub
+  restart: unless-stopped
+  environment:
+    TZ: Europe/Madrid
+    PUID: "1000"
+    PGID: "1000"
+    LOTERIA_DATA: /data
+    LOTERIA_ADMIN_PASSWORD: ${LOTERIA_ADMIN_PASSWORD:-}
+    LOTERIA_COOKIE_SECURE: "0"                            # 0: se entra por http://IP:8530 en la red local. 1 solo si pones HTTPS delante
+    LOTERIA_COPIA_HORA: "03:20"
+  volumes:
+    - loteria-datos:/data
+
+services:
+  web:
+    <<: *loteria
+    container_name: loteria
+    ports:
+      - "8530:8000"                                     # <-- CAMBIA el de la izquierda si 8530 está ocupado
+
+  copia:
+    <<: *loteria
+    container_name: loteria-copia
+    depends_on: [web]
+    command: ["python", "-m", "loteria.programador"]
+    healthcheck:
+      disable: true
+
+volumes:
+  loteria-datos:

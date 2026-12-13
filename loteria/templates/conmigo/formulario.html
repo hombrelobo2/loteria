@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, campo_persona, campo_foto, campo_extra %}
+{% block titulo %}{{ c.numero if c else 'Me comparten' }} · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section style="max-width:640px; margin-inline:auto">
+  <div class="titulo-seccion"><h2>{{ 'Editar el ' ~ c.numero if c else 'Me han compartido un número' }}</h2></div>
+  <form method="post" enctype="multipart/form-data" class="tarjeta">
+    {{ csrf() }}
+    <div class="dos-col">
+      <div class="campo"><label for="numero">Número</label>
+        <input type="text" id="numero" name="numero" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5" required
+               class="input-numero" value="{{ f.numero or '' }}" placeholder="00000" {{ 'autofocus' if not c }}></div>
+      <div class="campo"><label for="importe">Cuánto juego (€)</label>
+        <input type="text" id="importe" name="importe" inputmode="decimal" required value="{{ f.importe or '' }}" placeholder="5">
+        <div class="botones rapidos" data-rapidos="importe">
+          {% for v in [300, 500, 1000, sorteo.precio_decimo_cent] %}<button type="button" class="btn sec peq" data-valor="{{ v|euros_input }}">{{ v|euros }}</button>{% endfor %}
+        </div></div>
+    </div>
+    {{ campo_persona(personas, f.persona or '', f.telefono or '', 'Quién me lo comparte') }}
+    <div class="campo"><label for="origen">De dónde es <span class="muted peq">(opcional)</span></label>
+      <input type="text" id="origen" name="origen" maxlength="120" list="lista-origenes" value="{{ f.origen or '' }}"
+             placeholder="Trabajo, peña, administración…">
+      <datalist id="lista-origenes">{% for o in origenes %}<option value="{{ o }}">{% endfor %}</datalist></div>
+    <div class="campo">
+      <label class="casilla"><input type="checkbox" name="pagado" value="1" {{ 'checked' if f.pagado }}>
+        <span>Ya le he pagado mi parte<small>Si no, queda como dinero que debo.</small></span></label>
+    </div>
+    {{ campo_foto(c.foto if c else None, 'Resguardo (foto o PDF que te han mandado)') }}
+    {{ campo_extra(f) }}
+    {% if c and c.premio_cent %}
+    <div class="campo">
+      <label class="casilla"><input type="checkbox" name="cobrado" value="1" {{ 'checked' if f.cobrado }}>
+        <span>Ya he cobrado mi premio ({{ c.premio_cent|euros }})</span></label>
+    </div>
+    {% elif c %}<input type="hidden" name="cobrado" value="{{ '1' if f.cobrado }}">{% endif %}
+    <div class="campo"><label for="notas">Notas</label>
+      <textarea id="notas" name="notas" maxlength="400" style="min-height:70px">{{ f.notas or '' }}</textarea></div>
+    <div class="botones acciones-pagina">
+      <button class="btn">💾 Guardar</button>
+      <a class="btn sec" href="{{ url_for('conmigo_ficha', cid=c.id) if c else url_for('conmigo') }}">Cancelar</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

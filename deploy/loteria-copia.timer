@@ -1,0 +1,10 @@
+[Unit]
+Description=Lotería - copia nocturna por Telegram (cada noche a las 03:20)
+
+[Timer]
+OnCalendar=*-*-* 03:20:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

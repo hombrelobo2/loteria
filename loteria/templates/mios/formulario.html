@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, campo_foto, campo_extra %}
+{% block titulo %}{{ b.numero if b else 'Nuevo número' }} · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section style="max-width:640px; margin-inline:auto">
+  <div class="titulo-seccion"><h2>{{ 'Editar el ' ~ b.numero if b else 'Nuevo número mío' }}</h2></div>
+  <form method="post" enctype="multipart/form-data" class="tarjeta">
+    {{ csrf() }}
+    <div class="dos-col">
+      <div class="campo"><label for="numero">Número</label>
+        <input type="text" id="numero" name="numero" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5" required
+               class="input-numero" value="{{ f.numero or '' }}" placeholder="00000" autofocus></div>
+      <div class="campo"><label for="importe">Dinero que he pagado (€)</label>
+        <input type="text" id="importe" name="importe" inputmode="decimal" required value="{{ f.importe or '' }}" placeholder="20">
+        <div class="ayuda">Un décimo: {{ sorteo.precio_decimo_cent|euros }}. Dos: {{ (sorteo.precio_decimo_cent * 2)|euros }}.</div></div>
+    </div>
+    <div class="campo"><label for="origen">De dónde es</label>
+      <input type="text" id="origen" name="origen" maxlength="120" list="lista-origenes" value="{{ f.origen or '' }}"
+             placeholder="Administración nº 3, bar Manolo, la peña…">
+      <datalist id="lista-origenes">{% for o in origenes %}<option value="{{ o }}">{% endfor %}</datalist></div>
+    {{ campo_foto(b.foto if b else None, 'Foto del décimo') }}
+    {{ campo_extra(f) }}
+    <div class="campo"><label for="notas">Notas</label>
+      <textarea id="notas" name="notas" maxlength="400" style="min-height:70px">{{ f.notas or '' }}</textarea></div>
+    <div class="botones acciones-pagina">
+      <button class="btn">💾 Guardar</button>
+      <a class="btn sec" href="{{ url_for('mio', bid=b.id) if b else url_for('mios') }}">Cancelar</a>
+    </div>
+    {% if not b %}<p class="ayuda" style="margin-top:10px">Después podrás añadir con quién lo compartes.</p>{% endif %}
+  </form>
+</section>
+{% endblock %}

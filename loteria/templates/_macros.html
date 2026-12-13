@@ -1,0 +1,53 @@
+{# Piezas comunes de los formularios y las fichas #}
+{% macro csrf() %}<input type="hidden" name="_csrf" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro campo_persona(personas, valor='', tel='', etiqueta='Persona') %}
+<div class="dos-col" data-persona>
+  <div class="campo"><label for="persona">{{ etiqueta }}</label>
+    <input type="text" id="persona" name="persona" maxlength="60" required list="lista-personas" value="{{ valor }}"
+           autocomplete="off" placeholder="Nombre (de la agenda o nuevo)">
+    <datalist id="lista-personas">{% for p in personas %}<option value="{{ p.nombre }}" data-tel="{{ p.telefono }}">{% endfor %}</datalist></div>
+  <div class="campo"><label for="telefono">Móvil <span class="muted peq">(para WhatsApp)</span></label>
+    <input type="tel" id="telefono" name="telefono" maxlength="20" value="{{ tel }}" placeholder="600 123 456"></div>
+</div>
+{% endmacro %}
+
+{% macro campo_foto(actual, etiqueta) %}
+<div class="campo">
+  <label>{{ etiqueta }}</label>
+  {% if actual %}
+  <div class="foto-actual">{{ ver_foto(actual) }}
+    <label class="casilla"><input type="checkbox" name="quitar_foto" value="1"> Quitar la foto</label></div>
+  {% endif %}
+  <input type="file" id="foto" name="foto" accept="image/*,application/pdf" class="oculto-accesible" data-foto>
+  <label for="foto" class="btn sec bloque-movil" style="font-weight:600">📷 {{ 'Cambiar foto' if actual else 'Hacer foto o elegir archivo' }}</label>
+  <span class="ayuda" data-foto-nombre></span>
+</div>
+{% endmacro %}
+
+{% macro ver_foto(foto, clase='foto') %}
+{% if foto.endswith('.pdf') %}<a class="btn sec peq" href="{{ url_for('foto', nombre=foto) }}" target="_blank" rel="noopener">📄 Ver PDF</a>
+{% else %}<a href="{{ url_for('foto', nombre=foto) }}" target="_blank" rel="noopener"><img class="{{ clase }}" src="{{ url_for('foto', nombre=foto) }}" alt="Resguardo" loading="lazy"></a>{% endif %}
+{% endmacro %}
+
+{% macro campo_extra(f) %}
+<div class="campo">
+  <label for="premio_extra">🧺 Premio asociado <span class="muted peq">(opcional)</span></label>
+  <input type="text" id="premio_extra" name="premio_extra" maxlength="200" value="{{ f.premio_extra or '' }}"
+         placeholder="Entra en el sorteo de la cesta del bar…">
+  {% if f.premio_extra %}
+  <div class="opciones-cuenta fila-3" style="margin-top:8px">
+    {% for k, t in ESTADOS_EXTRA.items() %}
+    <label><input type="radio" name="premio_extra_estado" value="{{ k }}" {{ 'checked' if (f.premio_extra_estado or 'pendiente') == k }}> {{ t|capitalize }}</label>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro boton(accion_url, texto, clase='btn sec peq', confirmar='', volver='', blank=False) %}
+<form method="post" action="{{ accion_url }}" class="en-linea" {% if confirmar %}data-confirmar="{{ confirmar }}"{% endif %} {% if blank %}target="_blank" data-enviado{% endif %}>
+  {{ csrf() }}{% if volver %}<input type="hidden" name="volver" value="{{ volver }}">{% endif %}
+  <button class="{{ clase }}">{{ texto }}</button>
+</form>
+{% endmacro %}

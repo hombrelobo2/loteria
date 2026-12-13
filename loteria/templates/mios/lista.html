@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block titulo %}Mis números · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section>
+  <div class="titulo-seccion">
+    <h2>Mis números</h2>
+    <a class="btn" href="{{ url_for('mio_editar') }}">➕ Añadir número</a>
+  </div>
+  {% if billetes|length > 4 %}<input type="search" class="buscador" placeholder="🔍 Buscar número, sitio o persona" data-buscar=".lista-numeros > li">{% endif %}
+  <ul class="lista-numeros">
+    {% for b in billetes %}
+    <li data-texto="{{ b.numero }} {{ b.origen }} {% for r in b.repartos %}{{ r.nombre }} {% endfor %}">
+      <a class="decimo{{ ' con-premio' if b.premio_cent }}" href="{{ url_for('mio', bid=b.id) }}">
+        <div class="decimo-izq">
+          <div class="numero">{{ b.numero }}</div>
+          <div class="decimo-origen">{{ b.origen or '—' }}</div>
+        </div>
+        <div class="decimo-der">
+          <b>{{ b.importe_cent|euros }}</b>
+          <small>{{ decimos_txt(b.importe_cent, sorteo.precio_decimo_cent) }}</small>
+          {% if b.foto %}<small>📷</small>{% endif %}
+        </div>
+      </a>
+      <div class="decimo-pie">
+        {% if b.repartos %}
+          {% for r in b.repartos %}<span class="chip-reparto {{ 'pagado' if r.pagado else 'debe' }}" title="{{ 'Pagado' if r.pagado else 'Pendiente de pago' }}">{{ '✔' if r.pagado else '⏳' }} {{ nombre_corto(r.nombre) }} {{ r.importe_cent|euros }}{% if r.enviado %} 💬{% endif %}</span>{% endfor %}
+          <span class="chip-reparto yo">Yo {{ b.mio_cent|euros }}</span>
+        {% else %}<span class="muted peq">Solo mío</span>{% endif %}
+        {% if b.premio_extra %}<span class="chip-reparto extra">🧺 {{ ESTADOS_EXTRA[b.premio_extra_estado] }}</span>{% endif %}
+        {% if b.premio_cent %}<span class="chip-reparto premio">🏆 {{ b.premio_cent|euros }}</span>{% endif %}
+      </div>
+    </li>
+    {% else %}
+    <li class="vacio">Aún no has apuntado ningún número de {{ sorteo.nombre }}.<br>
+      <a class="btn" style="margin-top:12px" href="{{ url_for('mio_editar') }}">➕ Añadir el primero</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

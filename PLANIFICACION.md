@@ -1,4 +1,6 @@
-# 🎟️ Lotería · Planificación (propuesta, sin código todavía)
+# 🎟️ Lotería · Planificación
+
+> Propuesta inicial, aprobada con las respuestas de abajo (§8). Lo implementado está en [`docs/ESTADO.md`](docs/ESTADO.md).
 
 Web para el móvil que lleva **la lotería de Navidad de una persona**: los décimos que juego yo y con quién los comparto, y las participaciones que otros comparten conmigo. Cuarta app de la familia de [CestaOLA](https://github.com/hombrelobo2/CestaOLA), [Amigo Invidente](https://github.com/hombrelobo2/amigo_invidente) y [Gestión Menú](https://github.com/hombrelobo2/gestion_menu): mismo stack, mismo estilo, mismo despliegue en Portainer. **Solo red local.**
 
@@ -13,7 +15,7 @@ Web para el móvil que lleva **la lotería de Navidad de una persona**: los déc
 | Docker | `Dockerfile` python:3.12-slim + tzdata, gunicorn en :8000, volumen `/data`, usuario `PUID:PGID`, `docker/entrypoint.sh` que genera clave y contraseña | Igual |
 | Portainer | `docker-compose.portainer.yml` que construye desde GitHub (`pull_policy: build`), servicios `web` + `copia`, volumen con nombre | Igual: contenedores `loteria` y `loteria-copia`, imagen `loteria:local`, volumen `loteria-datos` |
 | Puerto | 8500 CestaOLA · 8510 Amigo · 8520 Menú (host 192.168.1.5) | **8530** (systemd en el LXC 114: **8003**) |
-| Variables | Prefijo propio (`MENU_…`) | `LOTERIA_ADMIN_PASSWORD`, `LOTERIA_SECRET_KEY`, `LOTERIA_BASE_URL`, `LOTERIA_COOKIE_SECURE`, `LOTERIA_COPIA_HORA`, `LOTERIA_DATA` |
+| Variables | Prefijo propio (`MENU_…`) | `LOTERIA_ADMIN_PASSWORD`, `LOTERIA_SECRET_KEY`, `LOTERIA_COOKIE_SECURE`, `LOTERIA_COPIA_HORA`, `LOTERIA_DATA` |
 | Seguridad | Contraseña de `/admin`, CSRF en formularios, cookie de sesión | Toda la app tras **una contraseña** (es personal). `LOTERIA_COOKIE_SECURE=0` por defecto, porque se entra por IP |
 | Copias | `.zip` descargable, copia previa antes de borrar, copia nocturna opcional por Telegram | Igual, y el `.zip` incluye las fotos de resguardos |
 | Estética | Crema, oro, serif en títulos; cada app su color: vino (Cesta), verde (Amigo), terracota (Menú) | Misma base con **azul lotería** de protagonista (`--vino: #1d3f6e`), oro para los premios |
@@ -106,6 +108,13 @@ Portainer → *Stacks → Add stack*, pegar `docker-compose.portainer.yml`, pone
 7. **Exportar**: ¿CSV/Excel de todo, o basta con la copia `.zip`?
 8. **Contraseña**: ¿la quieres aunque sea solo red local? (propuesta: sí, una sola).
 9. **Telegram**: ¿copia nocturna y aviso de premios como en las hermanas, o fuera?
+
+## 8. Respuestas (13/12/2026)
+
+1. **Dinero en los dos sentidos:** dinero pendiente de cobrar/pagar por compartir el número, y premio pendiente de pagar (si comparto) o de cobrar (si me comparten).
+2. **WhatsApp:** `wa.me` con el texto y la foto adjunta a mano.
+3. **Premios:** a mano, el dinero por décimo; la app calcula la parte de cada uno según lo que juega.
+5. Premio **bruto y neto**. 6. **Varios sorteos**. 7. Copia **.zip** (y CSV). 8. **Contraseña** básica en el compose, como en las otras. 9. **Telegram** con bot.
 
 ---
 

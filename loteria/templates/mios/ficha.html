@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, campo_persona, ver_foto, boton %}
+{% block titulo %}{{ b.numero }} · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section>
+  <div class="ticket">
+    <div class="izq">
+      <div class="adorno">{{ sorteo.nombre }}</div>
+      <div class="numero-grande">{{ b.numero }}</div>
+      <div>{{ b.origen or 'Sin origen' }}</div>
+      {% if b.premio_extra %}<div class="peq" style="margin-top:6px">🧺 {{ b.premio_extra }} · <b>{{ ESTADOS_EXTRA[b.premio_extra_estado] }}</b></div>{% endif %}
+    </div>
+    <div class="der">
+      <div>
+        <div class="grande">{{ b.importe_cent|euros }}</div>
+        <div class="peq">{{ decimos_txt(b.importe_cent, sorteo.precio_decimo_cent) }}</div>
+      </div>
+    </div>
+  </div>
+  {% if b.premio_cent %}
+  <div class="tarjeta premiado" style="margin-top:14px">
+    <h3>🏆 Premio: {{ b.premio_cent|euros }}</h3>
+    {% if b.premio_neto_cent != b.premio_cent %}<p style="margin:0">{{ b.premio_neto_cent|euros }} neto · me quedo {{ b.premio_mio_neto_cent|euros }} neto</p>{% endif %}
+    <p class="muted" style="margin:0">{{ b.premio_decimo_cent|euros }} por décimo · Me quedo {{ b.premio_mio_cent|euros }}
+      {% if b.premio_repartir_cent %}· Reparto {{ b.premio_repartir_cent|euros }} ({{ b.premio_por_pagar_cent|euros }} sin pagar){% endif %}</p>
+  </div>
+  {% endif %}
+  {% if b.notas %}<p class="notas">{{ b.notas }}</p>{% endif %}
+  <div class="botones acciones-pagina" style="margin-top:14px">
+    <a class="btn sec" href="{{ url_for('mio_editar', bid=b.id) }}">✏️ Editar</a>
+    {% if b.foto %}
+      <a class="btn sec" href="{{ url_for('foto', nombre=b.foto, como=nombre_descarga(b.numero, 'decimo', b.foto)) }}">⬇️ Guardar foto</a>
+    {% endif %}
+    {{ boton(url_for('mio_borrar', bid=b.id), '🗑️ Borrar', 'btn fantasma', confirmar='¿Borrar el ' ~ b.numero ~ ' con todos sus repartos?') }}
+  </div>
+</section>
+
+<section>
+  <div class="tarjeta foto-decimo">
+    {% if b.foto %}{{ ver_foto(b.foto, 'foto-grande') }}
+    {% else %}
+    <form method="post" action="{{ url_for('mio_foto', bid=b.id) }}" enctype="multipart/form-data" data-autoenvio>
+      {{ csrf() }}
+      <input type="file" id="foto" name="foto" accept="image/*,application/pdf" class="oculto-accesible">
+      <label for="foto" class="btn sec grande" style="font-weight:600">📷 Añadir foto del décimo</label>
+      <p class="ayuda centro">Para mandársela por WhatsApp a quien comparte contigo.</p>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+<section id="repartos" style="scroll-margin-top:120px">
+  <div class="titulo-seccion"><h2>Lo comparto con</h2>
+    <span class="muted">Yo juego <b>{{ b.mio_cent|euros }}</b></span></div>
+  {% if b.repartos %}
+  <ul class="lista-repartos">
+    {% for r in b.repartos %}
+    <li id="r-{{ r.id }}" class="tarjeta">
+      <div class="fila-reparto">
+        <div>
+          <a class="nombre-reparto" href="{{ url_for('persona', pid=r.persona_id) }}">{{ r.nombre }}</a>
+          <div class="peq muted">{{ r.telefono or 'sin móvil' }}{% if r.enviado %} · 💬 enviado {{ r.enviado|fecha }}{% endif %}</div>
+          {% if r.notas %}<div class="peq">{{ r.notas }}</div>{% endif %}
+        </div>
+        <div class="importe-reparto">{{ r.importe_cent|euros }}</div>
+      </div>
+      <div class="botones acciones-reparto">
+        {{ boton(url_for('reparto_accion', rid=r.id, accion='pagado'), '✔ Pagado' if r.pagado else '⏳ Sin pagar',
+                 'btn peq ' ~ ('verde' if r.pagado else 'oro')) }}
+        {% if r.wa %}{{ boton(url_for('reparto_accion', rid=r.id, accion='whatsapp'), '💬 Reenviar' if r.enviado else '💬 Enviar resguardo', 'btn wa peq', blank=True) }}
+        {% else %}<span class="repetido">⚠ Sin móvil válido</span>{% endif %}
+        {% if r.premio_cent %}
+          {{ boton(url_for('reparto_accion', rid=r.id, accion='premio_pagado'),
+                   ('✔ Premio pagado ' if r.premio_pagado else '🏆 Le debo ') ~ (r.premio_cent|euros) ~ (' (' ~ (r.premio_neto_cent|euros) ~ ' neto)' if r.premio_neto_cent != r.premio_cent else ''),
+                   'btn peq ' ~ ('verde' if r.premio_pagado else 'oro')) }}
+          {% if r.wa_premio %}{{ boton(url_for('reparto_accion', rid=r.id, accion='whatsapp_premio'), '💬 Avisar del premio', 'btn wa peq', blank=True) }}{% endif %}
+        {% endif %}
+      </div>
+      <details class="plegable editar-reparto">
+        <summary>Cambiar</summary>
+        <form method="post" action="{{ url_for('reparto_accion', rid=r.id, accion='editar') }}" class="fila-plato-nuevo" style="margin-top:8px">
+          {{ csrf() }}
+          <input type="text" name="importe" inputmode="decimal" value="{{ r.importe_cent|euros_input }}" style="max-width:110px" aria-label="Importe">
+          <input type="text" name="notas" maxlength="200" value="{{ r.notas }}" placeholder="Notas">
+          <button class="btn sec peq">Guardar</button>
+        </form>
+        {{ boton(url_for('reparto_accion', rid=r.id, accion='borrar'), 'Quitar a ' ~ nombre_corto(r.nombre), 'btn fantasma peq',
+                 confirmar='¿Quitar a ' ~ r.nombre ~ ' del ' ~ b.numero ~ '?') }}
+      </details>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if b.foto %}<p class="ayuda">💬 abre WhatsApp con el mensaje escrito. Adjunta tú la foto del décimo (botón «Guardar foto» de arriba) antes de enviar.</p>{% endif %}
+  {% endif %}
+
+  {% if b.mio_cent > 0 %}
+  <form method="post" action="{{ url_for('repartir', bid=b.id) }}" class="tarjeta" style="margin-top:14px">
+    {{ csrf() }}
+    <h3>➕ Compartir con alguien</h3>
+    {{ campo_persona(personas, etiqueta='Con quién') }}
+    <div class="campo"><label for="importe">Cuánto juega (€)</label>
+      <input type="text" id="importe" name="importe" inputmode="decimal" required placeholder="5">
+      <div class="botones rapidos" data-rapidos="importe">
+        {% for v in [500, 1000, sorteo.precio_decimo_cent] if v <= b.mio_cent %}<button type="button" class="btn sec peq" data-valor="{{ v|euros_input }}">{{ v|euros }}</button>{% endfor %}
+      </div></div>
+    <div class="campo"><label class="casilla"><input type="checkbox" name="pagado" value="1"> Ya me lo ha pagado</label></div>
+    <button class="btn">Añadir</button>
+  </form>
+  {% else %}
+  <p class="muted centro">Todo repartido.</p>
+  {% endif %}
+</section>
+{% endblock %}
