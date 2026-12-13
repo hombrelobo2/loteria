@@ -1092,7 +1092,7 @@ def create_app(test_config=None):
         totp_nuevo = session.get("totp_nuevo")
         qr = SEG.qr_svg(SEG.uri_otpauth(totp_nuevo, aj()["admin_usuario"] or "admin")) if totp_nuevo else ""
         return render_template("ajustes.html", sorteos=D.sorteos(), tg_msgs=session.pop("tg_msgs", []),
-                               frase=FRASE_BORRAR, totp_nuevo=totp_nuevo, qr=qr,
+                               frase=FRASE_BORRAR, totp_nuevo=totp_nuevo, qr=qr, secreto_legible=SEG.secreto_legible,
                                codigos_rec=session.pop("codigos_rec", None),
                                n_rec=len([x for x in aj()["totp_recuperacion"].split(",") if x]))
 

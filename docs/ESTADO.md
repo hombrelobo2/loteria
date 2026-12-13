@@ -4,7 +4,7 @@ Lotería de Navidad de una persona, desde el móvil y en la red local: mis núme
 
 - **Repo:** https://github.com/hombrelobo2/loteria (GPL-3.0, «Code por Hombrelobo»)
 - **Origen:** infraestructura de Gestión Menú 1.1.1 (Docker, Portainer, entrypoint, copias, Telegram, deploy/); la app es nueva.
-- **Versión actual:** 1.2.0 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
+- **Versión actual:** 1.2.1 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
 
 ## Despliegue
 
@@ -50,6 +50,7 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 
 | Versión | Cambios |
 |---|---|
+| 1.2.1 | QR del 2FA: el SVG ya se escala entero (antes el CSS lo recortaba y las apps decían «no válido»), negro sobre blanco con borde de 4 módulos, emisor «Loteria» sin tilde y clave en grupos de 4 para meterla a mano |
 | 1.2.0 | Pseudónimo en minúscula; saldar el balance con pago en metálico o condonación (con historial y deshacer); usuario y contraseña en la base de datos (fuera del compose) con 2FA TOTP, límite de intentos, cabeceras y guía de HTTPS |
 | 1.1.0 | Balance por persona (vendido / cambiado / regalado + premios), un solo WhatsApp por persona, enlace personal para confirmar cada participación, pseudónimo de cada número (p. ej. «12423 OFICINA»), chip «premio asociado» |
 | 1.0.0 | Primera versión: mis números con repartos y WhatsApp, me comparten con resguardo, premios bruto/neto, personas, varios sorteos, .zip/CSV, Telegram, Docker (8530) y systemd (8003) |

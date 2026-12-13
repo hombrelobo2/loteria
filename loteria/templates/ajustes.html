@@ -69,7 +69,8 @@
     {% elif totp_nuevo %}
       <p>1. Escanea este QR con Google Authenticator (o Authy, 1Password, Aegis…).</p>
       <div class="qr">{{ qr|safe }}</div>
-      <p class="peq muted">Si no puedes escanearlo, mete esta clave a mano: <code>{{ totp_nuevo }}</code></p>
+      <p class="peq">¿No lo lee? Añádela a mano en la app («Introducir clave de configuración»): cuenta <b>Loteria</b>, tipo <b>basada en tiempo</b> y esta clave:</p>
+      <p class="clave-totp"><code>{{ secreto_legible(totp_nuevo) }}</code></p>
       <form method="post" action="{{ url_for('ajustes_acceso') }}">
         {{ csrf() }}
         <div class="campo"><label for="codigo-totp">2. Escribe el código que te sale</label>

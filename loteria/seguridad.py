@@ -42,7 +42,13 @@ def totp_valido(secreto, codigo, cuando=None):
     return any(hmac.compare_digest(_codigo(secreto, paso + d), codigo) for d in (-1, 0, 1))
 
 
-def uri_otpauth(secreto, usuario, emisor="Lotería"):
+def secreto_legible(secreto):
+    """«ABCD EFGH …» para meterlo a mano."""
+    return " ".join(secreto[i:i + 4] for i in range(0, len(secreto), 4))
+
+
+def uri_otpauth(secreto, usuario, emisor="Loteria"):
+    # Emisor sin tildes: algunas apps de autenticación rechazan el QR con caracteres no ASCII
     return (f"otpauth://totp/{quote(emisor)}:{quote(usuario)}?secret={secreto}"
             f"&issuer={quote(emisor)}&algorithm=SHA1&digits=6&period=30")
 
@@ -52,8 +58,10 @@ def qr_svg(texto):
     import io
     import segno
     buf = io.BytesIO()
-    segno.make(texto, error="m").save(buf, kind="svg", scale=5, border=2, xmldecl=False, svgns=True,
-                                       dark="#1d3f6e", light="#ffffff")
+    # omitsize: solo viewBox, para que el SVG se escale entero (con width/height fijos el CSS lo recortaba
+    # y el QR quedaba cortado: «no válido»). Borde de 4 módulos y negro sobre blanco, como pide el estándar.
+    segno.make(texto, error="m").save(buf, kind="svg", scale=1, border=4, xmldecl=False, svgns=True,
+                                       omitsize=True, dark="#000000", light="#ffffff")
     return buf.getvalue().decode()
 
 
