@@ -261,6 +261,26 @@ def _entrar(c, usuario="admin", clave="s"):
     return c.post("/entrar", data={"_csrf": tok, "usuario": usuario, "clave": clave})
 
 
+def test_totp_compatible():
+    """El URI y los códigos son los que espera una app de autenticación (vector RFC 6238 y pyotp si está)."""
+    import base64
+    from urllib.parse import urlparse, parse_qs
+    from loteria import seguridad as SEG
+    assert SEG.totp_ahora(base64.b32encode(b"12345678901234567890").decode(), 59) == "287082"
+    sec = SEG.nuevo_secreto()
+    assert len(sec) == 32 and set(sec) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+    u = urlparse(SEG.uri_otpauth(sec, "lobo"))
+    q = parse_qs(u.query)
+    assert u.scheme == "otpauth" and u.netloc == "totp" and u.path == "/Loteria:lobo"
+    assert q == {"secret": [sec], "issuer": ["Loteria"], "algorithm": ["SHA1"], "digits": ["6"], "period": ["30"]}
+    try:
+        import pyotp
+    except ImportError:
+        return
+    t = pyotp.parse_uri(SEG.uri_otpauth(sec, "lobo"))
+    assert t.now() == SEG.totp_ahora(sec) and SEG.totp_valido(sec, t.now())
+
+
 def test_primera_vez_2fa_y_limite():
     from loteria import seguridad as SEG
     tmp = tempfile.mkdtemp()
@@ -287,7 +307,9 @@ def test_primera_vez_2fa_y_limite():
     c.post("/ajustes/acceso", data={"_csrf": tok, "accion": "totp_empezar"})
     with c.session_transaction() as ses:
         secreto = ses["totp_nuevo"]
-    assert "<svg" in c.get("/ajustes").text
+    html = c.get("/ajustes").text
+    assert "<svg" in html and "viewBox" in html and 'width="' not in html.split("<svg")[1].split(">")[0]
+    assert SEG.secreto_legible(secreto) in html
     mal = "000000" if SEG.totp_ahora(secreto) != "000000" else "111111"
     assert "no cuadra" in c.post("/ajustes/acceso", data={"_csrf": tok, "accion": "totp_activar", "codigo": mal},
                                  follow_redirects=True).text
@@ -355,6 +377,7 @@ if __name__ == "__main__":
     test_flujo_completo()
     test_balance_tipos_y_enlace()
     test_migracion_sin_perder_datos()
+    test_totp_compatible()
     test_primera_vez_2fa_y_limite()
     test_saldar_y_pseudonimo_minuscula()
     print("✅ Todo bien")
