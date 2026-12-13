@@ -42,12 +42,8 @@ if [ -z "$LOTERIA_SECRET_KEY" ]; then
   export LOTERIA_SECRET_KEY
 fi
 
-# Contraseña de admin: si no viene en las variables, se crea una y se enseña en el registro
-if [ -z "$LOTERIA_ADMIN_PASSWORD" ]; then
-  LOTERIA_ADMIN_PASSWORD="$(leer_o_crear .admin_password clave)"
-  export LOTERIA_ADMIN_PASSWORD
-  echo "Lotería: contraseña: $LOTERIA_ADMIN_PASSWORD (para cambiarla, pon LOTERIA_ADMIN_PASSWORD en las variables)"
-fi
+# Usuario y contraseña de admin: ya no van en variables. La primera vez la app pide crearlos en la web
+# con un código que sale en este registro, y se guardan con hash en la base de datos del volumen.
 
 if [ "$(id -u)" = "0" ]; then
   # Que los datos sean del usuario que ejecuta la app (solo se recorre todo si el dueño no cuadra)

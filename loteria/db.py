@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS billetes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sorteo_id INTEGER NOT NULL REFERENCES sorteos(id) ON DELETE CASCADE,
     numero TEXT NOT NULL,                       -- 5 cifras: «07345»
-    alias TEXT NOT NULL DEFAULT '',             -- pseudónimo que se ve junto al número: «OFICINA»
+    alias TEXT NOT NULL DEFAULT '',             -- pseudónimo que se ve junto al número: «oficina»
     origen TEXT NOT NULL DEFAULT '',            -- administración, bar, peña...
     importe_cent INTEGER NOT NULL DEFAULT 0,    -- lo que he pagado por este número
     foto TEXT,                                  -- foto del décimo, en DATA_DIR/resguardos
@@ -85,6 +85,26 @@ CREATE TABLE IF NOT EXISTS compartidos (
     creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- Pagos en metálico y condonaciones del balance con una persona.
+-- importe_cent > 0: baja lo que la persona me debe; < 0: baja lo que le debo yo.
+-- sorteo_id NULL: se apuntó desde «todos los sorteos» y solo cuenta ahí.
+CREATE TABLE IF NOT EXISTS liquidaciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    persona_id INTEGER NOT NULL REFERENCES personas(id),
+    sorteo_id INTEGER REFERENCES sorteos(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL CHECK (tipo IN ('pago', 'condonacion')),
+    importe_cent INTEGER NOT NULL CHECK (importe_cent != 0),
+    fecha TEXT NOT NULL,                        -- AAAA-MM-DD
+    notas TEXT NOT NULL DEFAULT '',
+    creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- Intentos fallidos de entrar (para frenar a quien prueba contraseñas desde internet)
+CREATE TABLE IF NOT EXISTS intentos (
+    ip TEXT NOT NULL,
+    cuando REAL NOT NULL
+);
+
 -- Premio de cada número en cada sorteo, por décimo (lo mete el usuario a mano)
 CREATE TABLE IF NOT EXISTS premiados (
     sorteo_id INTEGER NOT NULL REFERENCES sorteos(id) ON DELETE CASCADE,
@@ -125,6 +145,12 @@ DEFAULTS = {
     "telegram_chats": "",
     "telegram_copia": "0",
     "telegram_copia_hash": "",
+    # Acceso: usuario y hash de la contraseña (se crean en la primera pantalla, nunca en el compose)
+    "admin_usuario": "",
+    "admin_hash": "",
+    # 2FA: secreto TOTP (vacío = desactivado) y hashes de los códigos de recuperación separados por comas
+    "totp_secreto": "",
+    "totp_recuperacion": "",
 }
 
 
@@ -226,7 +252,7 @@ def token_persona(pid, nuevo=False):
     db = get_db()
     t = None if nuevo else db.execute("SELECT token FROM personas WHERE id=?", (pid,)).fetchone()["token"]
     if not t:
-        t = secrets.token_urlsafe(18)
+        t = secrets.token_urlsafe(32)          # 256 bits: imposible de adivinar
         db.execute("UPDATE personas SET token=? WHERE id=?", (t, pid))
         db.commit()
     return t
@@ -364,7 +390,18 @@ def numeros_jugados(sorteo_id):
         " WHERE c.sorteo_id=?) GROUP BY numero ORDER BY numero", (sorteo_id, sorteo_id)).fetchall()
 
 
-def balance_personas(lista_sorteos):
+def liquidaciones(persona_id=None, lista_sorteos=(), todos=False):
+    """Pagos y condonaciones que cuentan en la vista: los de esos sorteos y, en «todos», también los generales."""
+    ids = [s["id"] for s in lista_sorteos]
+    donde = f"(sorteo_id IN ({','.join('?' * len(ids))})" + (" OR sorteo_id IS NULL)" if todos else ")")
+    args = list(ids)
+    if persona_id is not None:
+        donde += " AND persona_id=?"
+        args.append(persona_id)
+    return get_db().execute(f"SELECT * FROM liquidaciones WHERE {donde} ORDER BY fecha DESC, id DESC", args).fetchall()
+
+
+def balance_personas(lista_sorteos, todos=False):
     """Balance con cada persona en los sorteos dados. {persona_id: {...}}.
 
     Signo del neto: positivo = me debe, negativo = le debo. Entra:
@@ -406,9 +443,15 @@ def balance_personas(lista_sorteos):
                 x["regalo_recibo"] += cc["importe_cent"]
             if not cc["cobrado"]:
                 x["premio_me_debe"] += cc["premio_cent"]
+    for li in liquidaciones(None, lista_sorteos, todos):
+        x = de(li["persona_id"])
+        x.setdefault("liquidaciones", []).append(li)
     for x in c.values():
+        x.setdefault("liquidaciones", [])
         x["cambio_dif"] = x["cambio_doy"] - x["cambio_recibo"]
         x["dinero"] = x["me_debe"] - x["le_debo"] + x["cambio_dif"]
         x["premios"] = x["premio_me_debe"] - x["premio_le_debo"]
-        x["neto"] = x["dinero"] + x["premios"]
+        x["liquidado"] = sum(li["importe_cent"] for li in x["liquidaciones"])
+        x["bruto"] = x["dinero"] + x["premios"]
+        x["neto"] = x["bruto"] - x["liquidado"]
     return c

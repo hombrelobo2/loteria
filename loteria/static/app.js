@@ -58,6 +58,11 @@
     ver();
   });
 
+  // Seleccionar el enlace personal al pulsarlo (sin onclick: la CSP no deja JS en línea)
+  document.querySelectorAll('[data-seleccionar]').forEach(function (i) {
+    i.addEventListener('focus', function () { i.select(); });
+  });
+
   // Buscar en las listas de números
   document.querySelectorAll('[data-buscar]').forEach(function (inp) {
     var filas = document.querySelectorAll(inp.dataset.buscar);

@@ -8,8 +8,12 @@
     <h2 class="centro">{{ aj.titulo }}</h2>
     <p class="muted centro">Tus números, lo que compartes y lo que te comparten.</p>
     <div class="campo">
+      <label for="usuario">Usuario</label>
+      <input type="text" id="usuario" name="usuario" autocomplete="username" autocapitalize="none" required autofocus>
+    </div>
+    <div class="campo">
       <label for="clave">Contraseña</label>
-      <input type="password" id="clave" name="clave" autocomplete="current-password" required autofocus>
+      <input type="password" id="clave" name="clave" autocomplete="current-password" required>
     </div>
     <button class="btn grande" type="submit">Entrar</button>
   </form>

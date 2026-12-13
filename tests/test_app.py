@@ -52,8 +52,8 @@ def test_flujo_completo():
     assert r.status_code == 302 and "/entrar" in r.headers["Location"]
     r = c.get("/entrar")
     tok = _csrf(r.text)
-    assert "Contraseña incorrecta" in c.post("/entrar", data={"_csrf": tok, "clave": "mala"}).text
-    assert c.post("/entrar", data={"_csrf": tok, "clave": "secreta"}).status_code == 302
+    assert "Usuario o contraseña incorrectos" in c.post("/entrar", data={"_csrf": tok, "usuario": "admin", "clave": "mala"}).text
+    assert c.post("/entrar", data={"_csrf": tok, "usuario": "admin", "clave": "secreta"}).status_code == 302
     r = c.get("/")
     assert r.status_code == 200 and "Navidad" in r.text
     assert "Versión " + open(os.path.join(RAIZ, "VERSION")).read().strip() in r.text
@@ -174,7 +174,7 @@ def test_balance_tipos_y_enlace():
                       "URL_BASE": "http://192.168.1.5:8530"})
     c = app.test_client()
     tok = _csrf(c.get("/entrar").text)
-    c.post("/entrar", data={"_csrf": tok, "clave": "s"})
+    c.post("/entrar", data={"_csrf": tok, "usuario": "admin", "clave": "s"})
     tok = _csrf(c.get("/ajustes").text)
     r = c.post("/mios/nuevo", data={"_csrf": tok, "numero": "12345", "importe": "60", "premio_extra": "Cesta",
                                    "alias": "Oficina"})
@@ -200,9 +200,9 @@ def test_balance_tipos_y_enlace():
     # Un solo WhatsApp con todo y el enlace
     r = c.post(f"/personas/{pid}/whatsapp", data={"_csrf": tok})
     texto = unquote(r.headers["Location"])
-    assert texto.count("*12345 OFICINA*") == 3 and "*54321*" in texto and "me debes 15 €" in texto and "/p/" in texto
+    assert texto.count("*12345 oficina*") == 3 and "*54321*" in texto and "me debes 15 €" in texto and "/p/" in texto
     assert "🎁 Es un regalo" in texto
-    assert "*12345 OFICINA*" in texto
+    assert "*12345 oficina*" in texto
     assert '12345 <span class="alias">Oficina</span>' in c.get("/mios").text
     assert all(r["enviado"] for r in D_repartos(app))
     # Enlace personal: sin contraseña, solo lo suyo
@@ -256,9 +256,105 @@ def test_migracion_sin_perder_datos():
     assert b["neto"] == 200
 
 
+def _entrar(c, usuario="admin", clave="s"):
+    tok = _csrf(c.get("/entrar").text)
+    return c.post("/entrar", data={"_csrf": tok, "usuario": usuario, "clave": clave})
+
+
+def test_primera_vez_2fa_y_limite():
+    from loteria import seguridad as SEG
+    tmp = tempfile.mkdtemp()
+    app = create_app({"DATA_DIR": tmp, "PASSWORD": "", "SECRET_KEY": "x", "TESTING": True})
+    c = app.test_client()
+    # Sin usuario: todo lleva a /configurar, que pide el código del registro
+    assert "/configurar" in c.get("/mios").headers["Location"]
+    tok = _csrf(c.get("/configurar").text)
+    r = c.post("/configurar", data={"_csrf": tok, "codigo": "00000000", "usuario": "lobo", "clave": "x" * 12, "clave2": "x" * 12})
+    assert "no es el del registro" in r.text
+    codigo = open(os.path.join(tmp, SEG.ARCHIVO_CODIGO)).read().strip()
+    r = c.post("/configurar", data={"_csrf": tok, "codigo": codigo, "usuario": "lobo", "clave": "contraseña-larga",
+                                   "clave2": "contraseña-larga"})
+    assert r.status_code == 302 and not os.path.exists(os.path.join(tmp, SEG.ARCHIVO_CODIGO))
+    with app.app_context():
+        a = D.ajustes()
+    assert a["admin_usuario"] == "lobo" and a["admin_hash"].startswith(("scrypt:", "pbkdf2:")) and "contraseña" not in a["admin_hash"]
+    assert c.get("/configurar").status_code == 302                       # ya no se puede volver a configurar
+    # Cabeceras de seguridad
+    r = c.get("/")
+    assert r.headers["X-Frame-Options"] == "DENY" and "default-src 'self'" in r.headers["Content-Security-Policy"]
+    # Activar 2FA
+    tok = _csrf(c.get("/ajustes").text)
+    c.post("/ajustes/acceso", data={"_csrf": tok, "accion": "totp_empezar"})
+    with c.session_transaction() as ses:
+        secreto = ses["totp_nuevo"]
+    assert "<svg" in c.get("/ajustes").text
+    mal = "000000" if SEG.totp_ahora(secreto) != "000000" else "111111"
+    assert "no cuadra" in c.post("/ajustes/acceso", data={"_csrf": tok, "accion": "totp_activar", "codigo": mal},
+                                 follow_redirects=True).text
+    r = c.post("/ajustes/acceso", data={"_csrf": tok, "accion": "totp_activar", "codigo": SEG.totp_ahora(secreto)},
+               follow_redirects=True)
+    rec = re.search(r"([0-9a-f]{6}-[0-9a-f]{6})", r.text).group(1)
+    c.get("/salir")
+    # Entrar: contraseña y luego código
+    r = _entrar(c, "Lobo", "contraseña-larga")
+    assert "/entrar/codigo" in r.headers["Location"] and c.get("/mios").status_code == 302
+    tok = _csrf(c.get("/entrar/codigo").text)
+    assert "Código incorrecto" in c.post("/entrar/codigo", data={"_csrf": tok, "codigo": "123456"}).text
+    assert c.post("/entrar/codigo", data={"_csrf": tok, "codigo": SEG.totp_ahora(secreto)}).status_code == 302
+    assert c.get("/mios").status_code == 200
+    c.get("/salir")
+    # Código de recuperación: vale una vez
+    _entrar(c, "lobo", "contraseña-larga")
+    tok = _csrf(c.get("/entrar/codigo").text)
+    assert c.post("/entrar/codigo", data={"_csrf": tok, "codigo": rec}).status_code == 302
+    c.get("/salir")
+    _entrar(c, "lobo", "contraseña-larga")
+    tok = _csrf(c.get("/entrar/codigo").text)
+    assert "Código incorrecto" in c.post("/entrar/codigo", data={"_csrf": tok, "codigo": rec}).text
+    # Límite de intentos: tras 5 fallos, bloqueado aunque la contraseña sea buena
+    c2 = app.test_client()
+    for _ in range(4):
+        _entrar(c2, "lobo", "mala")
+    r = _entrar(c2, "lobo", "contraseña-larga")
+    assert r.status_code == 429
+
+
+def test_saldar_y_pseudonimo_minuscula():
+    tmp = tempfile.mkdtemp()
+    app = create_app({"DATA_DIR": tmp, "PASSWORD": "s", "SECRET_KEY": "x", "TESTING": True})
+    c = app.test_client()
+    _entrar(c)
+    tok = _csrf(c.get("/ajustes").text)
+    r = c.post("/mios/nuevo", data={"_csrf": tok, "numero": "12423", "importe": "20", "alias": "Oficina"})
+    bid = int(r.headers["Location"].rstrip("/").split("/")[-1])
+    assert '12423 <span class="alias">Oficina</span>' in c.get("/mios").text
+    assert "text-transform: lowercase" in c.get("/static/estilo.css").text.split(".alias {")[1][:40]
+    c.post(f"/mios/{bid}/repartir", data={"_csrf": tok, "persona": "Eva", "telefono": "600000001", "importe": "10"})
+    with app.app_context():
+        pid = D.personas()[0]["id"]
+    # Pago parcial de 4 €, luego condonar lo que queda
+    r = c.post(f"/personas/{pid}/saldar", data={"_csrf": tok, "accion": "pago", "importe": "4", "fecha": "2026-12-20"},
+               follow_redirects=True)
+    assert "Te debe 6 €" in r.text and "te pagó 4 €" in r.text
+    r = c.post(f"/personas/{pid}/saldar", data={"_csrf": tok, "accion": "pago", "importe": "50"}, follow_redirects=True)
+    assert "Importe no válido" in r.text
+    r = c.post(f"/personas/{pid}/saldar", data={"_csrf": tok, "accion": "condonacion"}, follow_redirects=True)
+    assert "En paz" in r.text and "le perdonaste 6 €" in r.text
+    r = c.post(f"/personas/{pid}/whatsapp", data={"_csrf": tok})
+    texto = unquote(r.headers["Location"])
+    assert "*12423 oficina*" in texto and "Estamos en paz" in texto
+    # Deshacer la condonación
+    with app.app_context():
+        lid = D.get_db().execute("SELECT id FROM liquidaciones WHERE tipo='condonacion'").fetchone()[0]
+    r = c.post(f"/liquidacion/{lid}/deshacer", data={"_csrf": tok}, follow_redirects=True)
+    assert "Te debe 6 €" in r.text
+
+
 if __name__ == "__main__":
     test_utilidades()
     test_flujo_completo()
     test_balance_tipos_y_enlace()
     test_migracion_sin_perder_datos()
+    test_primera_vez_2fa_y_limite()
+    test_saldar_y_pseudonimo_minuscula()
     print("✅ Todo bien")

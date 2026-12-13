@@ -17,14 +17,14 @@
 
 ## 🐳 Instalación con Portainer (recomendada)
 
-*Stacks → Add stack → Web editor*, pega [`docker-compose.portainer.yml`](docker-compose.portainer.yml), pon la contraseña en *Environment variables* (`LOTERIA_ADMIN_PASSWORD`) y *Deploy the stack*. La imagen se construye directamente desde GitHub (`pull_policy: build`), los datos van al volumen `loteria-datos` y la web queda en **`http://IP-del-host:8530`**. Si no pones contraseña, se genera y sale en el registro del contenedor `loteria`. Para actualizar, si Portainer no coge lo nuevo: borra la imagen `loteria:local` y vuelve a desplegar el stack.
+*Stacks → Add stack → Web editor*, pega [`docker-compose.portainer.yml`](docker-compose.portainer.yml) y *Deploy the stack*. La imagen se construye directamente desde GitHub (`pull_policy: build`), los datos van al volumen `loteria-datos` y la web queda en el puerto **8530**. **El compose no lleva usuario ni contraseña:** la primera vez que abres la web te pide crearlos, con un código de 8 cifras que sale en el registro del contenedor `loteria` (*Containers → loteria → Logs*). Se guardan con hash en la base de datos del volumen y se cambian en *Ajustes → Acceso*, donde también se activa la verificación en dos pasos. Para actualizar, si Portainer no coge lo nuevo: borra la imagen `loteria:local` y vuelve a desplegar el stack.
 
 **Con `git clone` + `.env`:**
 ```bash
 git clone https://github.com/hombrelobo2/loteria && cd loteria
-cp .env.example .env && nano .env               # puerto, contraseña…
+cp .env.example .env && nano .env               # puerto, dirección pública…
 bash deploy/docker-actualizar.sh                # construye y arranca
-docker compose logs web | grep contraseña      # si no pusiste contraseña
+docker compose logs web | grep código          # código para crear el usuario la primera vez
 ```
 
 Dos contenedores con la misma imagen: **`web`** (la app, gunicorn) y **`copia`** (la copia nocturna por Telegram).
@@ -49,17 +49,35 @@ Actualizar: `bash /opt/loteria/deploy/actualizar.sh`.
 | `DATOS` | `.env` | `./datos` | Carpeta montada en `/data` (Portainer: volumen `loteria-datos`): `loteria.db`, `resguardos/`, `copias/` |
 | `PUID` / `PGID` | `.env` / compose | `1000` | Usuario con el que corre la app (no corre como root) |
 | `TZ` | `.env` / compose | `Europe/Madrid` | Zona horaria |
-| `LOTERIA_ADMIN_PASSWORD` | `.env` / variables de Portainer | se genera | Contraseña para entrar; la generada se guarda en `/data/.admin_password` |
+| `LOTERIA_ADMIN_PASSWORD` | (ya no se usa) | — | Solo para instalaciones antiguas: si existe, se pasa **una vez** a la base de datos como usuario `admin`. Después quítala |
 | `LOTERIA_SECRET_KEY` | `.env` | se genera | Firma de sesiones; la generada se guarda en `/data/.secret_key` |
-| `LOTERIA_URL_BASE` | `.env` / compose | vacío | Dirección de los enlaces personales (p. ej. `http://192.168.1.5:8530`). Solo abren desde la red local o con VPN |
-| `LOTERIA_COOKIE_SECURE` | `.env` / compose | `0` | `0` para entrar por `http://IP:puerto`; `1` solo si hay HTTPS delante |
+| `LOTERIA_URL_BASE` | `.env` / compose | vacío | Dirección pública de los enlaces personales (p. ej. `https://loteria.tudominio.es`) |
+| `LOTERIA_COOKIE_SECURE` | `.env` / compose | `1` | `1` con HTTPS delante (lo normal en internet); `0` solo para entrar por `http://IP:puerto` en casa |
+| `LOTERIA_PROXY` | `.env` / compose | `1` | `1` si hay un proxy inverso delante: la app se fía de `X-Forwarded-*` para la IP real y el HTTPS. `0` si se entra directo |
 | `LOTERIA_COPIA_HORA` | `.env` / compose | `03:20` | Hora de la copia nocturna por Telegram (si está activada en Ajustes) |
+
+## 🌍 En internet (HTTPS con proxy inverso)
+
+La app **no debe abrirse a internet sin HTTPS**. Con Nginx Proxy Manager (o Caddy, Traefik…):
+
+1. Crea un *Proxy Host*: dominio `loteria.tudominio.es` → `http://IP-del-host:8530`. En *SSL*: certificado Let's Encrypt, **Force SSL** y **HTTP/2**.
+2. En el stack: `LOTERIA_COOKIE_SECURE=1`, `LOTERIA_PROXY=1` y `LOTERIA_URL_BASE=https://loteria.tudominio.es`.
+3. No abras el puerto 8530 en el router: solo el 443 del proxy.
+4. Entra, crea tu usuario y activa en *Ajustes → Acceso* la **verificación en dos pasos** (Google Authenticator, Authy…). Guarda los códigos de recuperación.
+
+Qué queda público: solo `/entrar`, `/configurar` (únicamente mientras no hay usuario, y con el código del registro) y los **enlaces personales** `/p/<token>` (43 caracteres aleatorios, se pueden cambiar en la ficha de la persona; enseñan solo lo de esa persona en el sorteo activo). Todo lo demás pide usuario, contraseña y, si está activado, el código.
+
+Protecciones: contraseña con hash (scrypt), 2FA TOTP con códigos de recuperación de un solo uso, 5 intentos fallidos por IP bloquean 15 minutos (también el código), CSRF en todos los formularios, cookies `HttpOnly` + `SameSite=Lax` + `Secure`, y cabeceras `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` y `Strict-Transport-Security` (con HTTPS).
+
+> ⚠️ La copia `.zip` y la copia por Telegram llevan la base de datos, que incluye el hash de la contraseña y el secreto del 2FA. Guárdalas como algo privado.
+
+**¿Se me ha olvidado la contraseña o he perdido el móvil y los códigos?** En el servidor: `docker exec -it loteria python -c "import sqlite3; c=sqlite3.connect('/data/loteria.db'); c.execute(\"UPDATE ajustes SET valor='' WHERE clave IN ('admin_hash','totp_secreto','totp_recuperacion')\"); c.commit()"`, reinicia el contenedor y vuelve a crear el usuario con el código del registro.
 
 ## 🧪 Desarrollo
 
 ```bash
 pip install -r requirements.txt
-LOTERIA_ADMIN_PASSWORD=algo python3 wsgi.py     # http://127.0.0.1:8003
+python3 wsgi.py                                 # http://127.0.0.1:8003 (la primera vez pide crear el usuario)
 python3 tests/test_app.py                       # prueba de extremo a extremo
 ```
 

@@ -7,6 +7,7 @@ import io
 import os
 import re
 import secrets
+import time
 import uuid
 from datetime import date, datetime
 from functools import wraps
@@ -16,6 +17,7 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template, 
                    send_from_directory, session, url_for)
 
 from . import copias
+from . import seguridad as SEG
 from . import db as D
 from . import telegram
 
@@ -32,9 +34,9 @@ TIPO_RECIBO = {"vendido": "💶 Lo pago", "cambiado": "🔁 Cambio", "regalado":
 
 
 def num(x):
-    """Número con su pseudónimo, para textos: «12423 OFICINA»."""
+    """Número con su pseudónimo, para textos: «12423 oficina»."""
     a = (x["alias"] if "alias" in x.keys() else "") or ""
-    return f"{x['numero']} {a.upper()}" if a else x["numero"]
+    return f"{x['numero']} {a.lower()}" if a else x["numero"]
 
 
 def tipo_valido(texto):
@@ -139,10 +141,38 @@ def decimos_txt(importe_cent, precio_cent):
 
 
 def html_alias(x):
-    """<span class="alias">OFICINA</span> para poner dentro del número (hereda su tamaño)."""
+    """<span class="alias">oficina</span> para poner dentro del número (hereda su tamaño)."""
     from markupsafe import Markup, escape
     a = (x.get("alias") if hasattr(x, "get") else x["alias"]) or ""
     return Markup(f' <span class="alias">{escape(a)}</span>') if a else ""
+
+
+def preparar_acceso(app):
+    """Usuario de admin guardado en la base de datos con hash.
+    Instalaciones de antes: la contraseña de LOTERIA_ADMIN_PASSWORD o de /data/.admin_password se pasa una vez
+    a la base de datos como usuario «admin» (después ya no hace falta y se puede quitar).
+    Instalación nueva: se crea en /configurar con el código que sale en el registro."""
+    import sqlite3
+    from werkzeug.security import generate_password_hash
+    con = sqlite3.connect(D.ruta_bd(app.config["DATA_DIR"]), timeout=15)
+    try:
+        if con.execute("SELECT valor FROM ajustes WHERE clave='admin_hash'").fetchone()[0]:
+            return
+        vieja = app.config.get("PASSWORD") or ""
+        ruta = os.path.join(app.config["DATA_DIR"], ".admin_password")
+        if not vieja and os.path.exists(ruta):
+            vieja = open(ruta).read().strip()
+        if vieja:
+            con.execute("UPDATE ajustes SET valor='admin' WHERE clave='admin_usuario'")
+            con.execute("UPDATE ajustes SET valor=? WHERE clave='admin_hash'", (generate_password_hash(vieja),))
+            con.commit()
+            print("Lotería: contraseña anterior pasada a la base de datos (usuario «admin»). "
+                  "Ya puedes quitar LOTERIA_ADMIN_PASSWORD y cambiarla en Ajustes.", flush=True)
+        else:
+            print(f"Lotería: primera vez. Entra en la web y crea tu usuario con este código: "
+                  f"{SEG.codigo_inicial(app.config['DATA_DIR'])}", flush=True)
+    finally:
+        con.close()
 
 
 def create_app(test_config=None):
@@ -158,15 +188,20 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("LOTERIA_COOKIE_SECURE", "0") == "1",
+        # 1 = detrás de un proxy inverso (Nginx Proxy Manager…): se fía de X-Forwarded-For/Proto/Host
+        PROXY=os.environ.get("LOTERIA_PROXY", "0") == "1",
         PERMANENT_SESSION_LIFETIME=60 * 60 * 24 * 90,      # el móvil se queda dentro tres meses
     )
     if test_config:
         app.config.update(test_config)
 
-    from werkzeug.middleware.proxy_fix import ProxyFix
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    if app.config["PROXY"]:
+        # Solo detrás de un proxy: si no, cualquiera podría inventarse la IP y saltarse el límite de intentos
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     D.init_db(app)
+    preparar_acceso(app)
     app.teardown_appcontext(D.close_db)
     app.config["VERSION"], app.config["COMMIT"] = version()
     app.jinja_env.globals.update(version=app.config["VERSION"], commit=app.config["COMMIT"], repo=REPO,
@@ -192,7 +227,10 @@ def create_app(test_config=None):
             enviado = request.form.get("_csrf", "")
             if not enviado or not hmac.compare_digest(enviado, session.get("_csrf", "")):
                 abort(400, "La sesión ha caducado. Vuelve atrás, recarga la página e inténtalo de nuevo.")
-        if request.endpoint not in ("login", "static", "publica", "publica_responder") and not session.get("dentro"):
+        libres = ("login", "login_codigo", "configurar", "static", "publica", "publica_responder")
+        if request.endpoint not in libres and not session.get("dentro"):
+            if not aj().get("admin_hash"):
+                return redirect(url_for("configurar"))
             return redirect(url_for("login", siguiente=request.path))
 
     @app.after_request
@@ -200,6 +238,14 @@ def create_app(test_config=None):
         if request.endpoint != "static":
             resp.headers["Cache-Control"] = "no-store, max-age=0"
             resp.headers["Referrer-Policy"] = "no-referrer"
+        # Cabeceras básicas para estar en internet
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://wa.me https://api.whatsapp.com")
+        if request.is_secure:
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000"
         return resp
 
     def aj():
@@ -348,6 +394,8 @@ def create_app(test_config=None):
                 if x["premio_cent"]:
                     lineas.append(f"   🏆 Premio: {euros(x['premio_cent'])}" + (" ✅ cobrado" if x["cobrado"] else ""))
         lineas.append("")
+        if c.get("liquidado"):
+            lineas.append(f"💵 Ya saldado (pagos o perdonado): {euros(abs(c['liquidado']))}.")
         if c["cambio_doy"] or c["cambio_recibo"]:
             lineas.append(f"🔁 Cambios: te doy {euros(c['cambio_doy'])} y me das {euros(c['cambio_recibo'])}.")
         if c["neto"] > 0:
@@ -381,20 +429,102 @@ def create_app(test_config=None):
         return f"{hola}, sobre el *{num(c)}* ({s['nombre']}): "
 
     # ---------------------------------------------------------------- entrar
+    def ip():
+        return request.remote_addr or "?"
+
+    def destino():
+        sig = request.args.get("siguiente", "")
+        return sig if sig.startswith("/") and not sig.startswith("//") else url_for("inicio")
+
+    def dejar_entrar():
+        session.clear()
+        session["dentro"] = True
+        session.permanent = True
+
     @app.route("/entrar", methods=["GET", "POST"])
     def login():
+        from werkzeug.security import check_password_hash
+        a = aj()
+        if not a.get("admin_hash"):
+            return redirect(url_for("configurar"))
+        db = D.get_db()
         if request.method == "POST":
-            clave = app.config["PASSWORD"]
-            dada = request.form.get("clave", "")
-            if clave and hmac.compare_digest(dada.encode(), clave.encode()):
-                session.clear()
-                session["dentro"] = True
-                session.permanent = True
-                sig = request.args.get("siguiente", "")
-                return redirect(sig if sig.startswith("/") and not sig.startswith("//") else url_for("inicio"))
-            flash("Contraseña incorrecta." if clave else
-                  "No hay contraseña configurada (LOTERIA_ADMIN_PASSWORD).", "error")
+            if SEG.bloqueada(db, ip()):
+                flash("Demasiados intentos fallidos. Espera 15 minutos.", "error")
+                return render_template("login.html"), 429
+            usuario = (request.form.get("usuario") or "").strip()
+            ok = (hmac.compare_digest(usuario.lower().encode(), a["admin_usuario"].lower().encode())
+                  & check_password_hash(a["admin_hash"], request.form.get("clave", "")))
+            if ok:
+                if a.get("totp_secreto"):
+                    session.clear()
+                    session["paso2"] = time.time()          # contraseña bien: falta el código
+                    return redirect(url_for("login_codigo", siguiente=request.args.get("siguiente", "")))
+                SEG.acierto(db, ip())
+                dejar_entrar()
+                return redirect(destino())
+            SEG.fallo(db, ip())
+            flash("Usuario o contraseña incorrectos.", "error")
         return render_template("login.html")
+
+    @app.route("/entrar/codigo", methods=["GET", "POST"])
+    def login_codigo():
+        """Segundo paso: código de la app de autenticación o uno de recuperación."""
+        a = aj()
+        if not session.get("paso2") or time.time() - session["paso2"] > 300:
+            session.pop("paso2", None)
+            return redirect(url_for("login"))
+        db = D.get_db()
+        if request.method == "POST":
+            if SEG.bloqueada(db, ip()):
+                flash("Demasiados intentos fallidos. Espera 15 minutos.", "error")
+                return render_template("login_codigo.html"), 429
+            codigo = request.form.get("codigo", "")
+            if SEG.totp_valido(a["totp_secreto"], codigo):
+                SEG.acierto(db, ip())
+                dejar_entrar()
+                return redirect(destino())
+            quedan = SEG.usar_codigo_recuperacion(a["totp_recuperacion"], codigo)
+            if quedan is not None:
+                D.guardar_ajuste("totp_recuperacion", quedan)
+                SEG.acierto(db, ip())
+                dejar_entrar()
+                flash(f"Has usado un código de recuperación. Te quedan {len([x for x in quedan.split(',') if x])}.", "info")
+                return redirect(destino())
+            SEG.fallo(db, ip())
+            flash("Código incorrecto.", "error")
+        return render_template("login_codigo.html")
+
+    @app.route("/configurar", methods=["GET", "POST"])
+    def configurar():
+        """Primera vez: crear usuario y contraseña (con el código del registro del contenedor)."""
+        from werkzeug.security import generate_password_hash
+        if aj().get("admin_hash"):
+            return redirect(url_for("login"))
+        db = D.get_db()
+        if request.method == "POST":
+            if SEG.bloqueada(db, ip()):
+                flash("Demasiados intentos fallidos. Espera 15 minutos.", "error")
+                return render_template("configurar.html"), 429
+            usuario = limpiar(request.form.get("usuario"), 40)
+            clave = request.form.get("clave", "")
+            if not hmac.compare_digest(request.form.get("codigo", "").strip(),
+                                       SEG.codigo_inicial(app.config["DATA_DIR"])):
+                SEG.fallo(db, ip())
+                flash("El código no es el del registro del contenedor.", "error")
+            elif not usuario or len(clave) < 10:
+                flash("Pon un usuario y una contraseña de al menos 10 caracteres.", "error")
+            elif clave != request.form.get("clave2", ""):
+                flash("Las dos contraseñas no coinciden.", "error")
+            else:
+                D.guardar_ajuste("admin_usuario", usuario)
+                D.guardar_ajuste("admin_hash", generate_password_hash(clave))
+                db.commit()
+                SEG.borrar_codigo_inicial(app.config["DATA_DIR"])
+                dejar_entrar()
+                flash("✅ Usuario creado. Te recomiendo activar la verificación en dos pasos aquí abajo.", "ok")
+                return redirect(url_for("ajustes") + "#acceso")
+        return render_template("configurar.html")
 
     @app.get("/salir")
     def salir():
@@ -682,7 +812,7 @@ def create_app(test_config=None):
         return D.sorteos() if request.args.get("todos") else [sorteo()]
 
     def cuentas_personas():
-        return D.balance_personas(sorteos_balance())
+        return D.balance_personas(sorteos_balance(), todos=bool(request.args.get("todos")))
 
     @app.route("/personas", methods=["GET", "POST"])
     def personas():
@@ -742,7 +872,8 @@ def create_app(test_config=None):
         if c and not request.args.get("todos"):
             wa_resumen = wa(p["telefono"], texto_persona(p, c))
         return render_template("persona.html", p=p, c=c, wa_resumen=wa_resumen, todos=bool(request.args.get("todos")),
-                               enlace=enlace_persona(pid), url_base=app.config["URL_BASE"])
+                               enlace=enlace_persona(pid), url_base=app.config["URL_BASE"],
+                               hoy=date.today().isoformat())
 
     # ---------------------------------------------------------------- enlace personal (sin contraseña)
     def de_la_persona(p):
@@ -772,6 +903,48 @@ def create_app(test_config=None):
                    f"ELSE datetime('now','localtime') END WHERE id=?", (valor, valor, iid))
         db.commit()
         return redirect(url_for("publica", token=token) + f"#{area}-{iid}")
+
+    @app.post("/personas/<int:pid>/saldar")
+    def persona_saldar(pid):
+        """Pago en metálico (total o parcial) o condonación de lo que queda, en la vista que se está mirando."""
+        todos = bool(request.form.get("todos"))
+        ir = url_for("persona", pid=pid, todos=1 if todos else None) + "#saldar"
+        lista = D.sorteos() if todos else [sorteo()]
+        c = D.balance_personas(lista, todos=todos).get(pid)
+        if not c or not c["neto"]:
+            flash("No hay nada que saldar.", "error")
+            return redirect(ir)
+        tipo = request.form.get("accion")
+        if tipo not in ("pago", "condonacion"):
+            abort(404)
+        importe = a_cent(request.form.get("importe")) if tipo == "pago" else abs(c["neto"])
+        if not importe or importe > abs(c["neto"]):
+            flash(f"Importe no válido: como mucho {euros(abs(c['neto']))}.", "error")
+            return redirect(ir)
+        fecha = request.form.get("fecha") or date.today().isoformat()
+        try:
+            date.fromisoformat(fecha)
+        except ValueError:
+            fecha = date.today().isoformat()
+        signo = 1 if c["neto"] > 0 else -1
+        db = D.get_db()
+        db.execute("INSERT INTO liquidaciones (persona_id, sorteo_id, tipo, importe_cent, fecha, notas) VALUES (?, ?, ?, ?, ?, ?)",
+                   (pid, None if todos else sorteo()["id"], tipo, signo * importe, fecha, limpiar(request.form.get("notas"), 200)))
+        db.commit()
+        quien = "te paga" if signo > 0 else "le pagas"
+        flash(f"💶 Apuntado: {quien} {euros(importe)}." if tipo == "pago" else f"🤝 Condonados {euros(importe)}.", "ok")
+        return redirect(ir)
+
+    @app.post("/liquidacion/<int:lid>/deshacer")
+    def liquidacion_deshacer(lid):
+        db = D.get_db()
+        li = db.execute("SELECT * FROM liquidaciones WHERE id=?", (lid,)).fetchone()
+        if not li:
+            abort(404)
+        db.execute("DELETE FROM liquidaciones WHERE id=?", (lid,))
+        db.commit()
+        flash("Deshecho.", "ok")
+        return volver(url_for("persona", pid=li["persona_id"]) + "#saldar")
 
     @app.post("/personas/<int:pid>/whatsapp")
     def persona_whatsapp(pid):
@@ -916,8 +1089,69 @@ def create_app(test_config=None):
                     flash(f"🗑️ {s['nombre']} borrado. Copia previa en el servidor: copias/{previa}.", "ok")
             db.commit()
             return redirect(url_for("ajustes"))
+        totp_nuevo = session.get("totp_nuevo")
+        qr = SEG.qr_svg(SEG.uri_otpauth(totp_nuevo, aj()["admin_usuario"] or "admin")) if totp_nuevo else ""
         return render_template("ajustes.html", sorteos=D.sorteos(), tg_msgs=session.pop("tg_msgs", []),
-                               frase=FRASE_BORRAR)
+                               frase=FRASE_BORRAR, totp_nuevo=totp_nuevo, qr=qr,
+                               codigos_rec=session.pop("codigos_rec", None),
+                               n_rec=len([x for x in aj()["totp_recuperacion"].split(",") if x]))
+
+    @app.post("/ajustes/acceso")
+    def ajustes_acceso():
+        """Usuario, contraseña y verificación en dos pasos. Todo pide la contraseña actual (o el código)."""
+        from werkzeug.security import check_password_hash, generate_password_hash
+        a = aj()
+        f = request.form
+        accion = f.get("accion", "")
+        ir = redirect(url_for("ajustes") + "#acceso")
+        if accion == "totp_empezar":
+            session["totp_nuevo"] = SEG.nuevo_secreto()
+            return ir
+        if accion == "totp_cancelar":
+            session.pop("totp_nuevo", None)
+            return ir
+        if accion == "totp_activar":
+            secreto = session.get("totp_nuevo")
+            if not secreto or not SEG.totp_valido(secreto, f.get("codigo")):
+                flash("El código no cuadra. Mira que la hora del móvil esté bien y prueba con el siguiente.", "error")
+                return ir
+            codigos, hashes = SEG.nuevos_codigos_recuperacion()
+            D.guardar_ajuste("totp_secreto", secreto)
+            D.guardar_ajuste("totp_recuperacion", hashes)
+            D.get_db().commit()
+            session.pop("totp_nuevo", None)
+            session["codigos_rec"] = codigos
+            flash("🔐 Verificación en dos pasos activada. Guarda los códigos de recuperación.", "ok")
+            return ir
+        # El resto pide la contraseña actual
+        if not check_password_hash(a["admin_hash"], f.get("clave_actual", "")):
+            SEG.fallo(D.get_db(), ip())
+            flash("La contraseña actual no es correcta.", "error")
+            return ir
+        if accion == "totp_desactivar":
+            D.guardar_ajuste("totp_secreto", "")
+            D.guardar_ajuste("totp_recuperacion", "")
+            flash("Verificación en dos pasos desactivada.", "ok")
+        elif accion == "totp_codigos" and a["totp_secreto"]:
+            codigos, hashes = SEG.nuevos_codigos_recuperacion()
+            D.guardar_ajuste("totp_recuperacion", hashes)
+            session["codigos_rec"] = codigos
+            flash("Códigos de recuperación nuevos. Los anteriores ya no valen.", "ok")
+        elif accion == "cuenta":
+            usuario = limpiar(f.get("usuario"), 40)
+            nueva = f.get("clave_nueva", "")
+            if not usuario:
+                flash("Pon un usuario.", "error")
+                return ir
+            if nueva and (len(nueva) < 10 or nueva != f.get("clave_nueva2", "")):
+                flash("La contraseña nueva tiene que tener al menos 10 caracteres y repetirse igual.", "error")
+                return ir
+            D.guardar_ajuste("admin_usuario", usuario)
+            if nueva:
+                D.guardar_ajuste("admin_hash", generate_password_hash(nueva))
+            flash("Guardado.", "ok")
+        D.get_db().commit()
+        return ir
 
     def acciones_telegram(accion):
         """Guarda los datos de Telegram del formulario y hace la acción pedida. [(tipo, texto)]"""
