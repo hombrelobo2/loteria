@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS billetes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sorteo_id INTEGER NOT NULL REFERENCES sorteos(id) ON DELETE CASCADE,
     numero TEXT NOT NULL,                       -- 5 cifras: «07345»
+    alias TEXT NOT NULL DEFAULT '',             -- pseudónimo que se ve junto al número: «OFICINA»
     origen TEXT NOT NULL DEFAULT '',            -- administración, bar, peña...
     importe_cent INTEGER NOT NULL DEFAULT 0,    -- lo que he pagado por este número
     foto TEXT,                                  -- foto del décimo, en DATA_DIR/resguardos
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS compartidos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sorteo_id INTEGER NOT NULL REFERENCES sorteos(id) ON DELETE CASCADE,
     numero TEXT NOT NULL,
+    alias TEXT NOT NULL DEFAULT '',             -- pseudónimo que se ve junto al número
     persona_id INTEGER NOT NULL REFERENCES personas(id),
     origen TEXT NOT NULL DEFAULT '',
     importe_cent INTEGER NOT NULL CHECK (importe_cent > 0),   -- lo que juego yo
@@ -108,6 +110,9 @@ def migrar(con):
         if "confirmado" not in cols:
             con.execute(f"ALTER TABLE {tabla} ADD COLUMN confirmado INTEGER")
             con.execute(f"ALTER TABLE {tabla} ADD COLUMN confirmado_en TEXT")
+    for tabla in ("billetes", "compartidos"):
+        if "alias" not in columnas(tabla):
+            con.execute(f"ALTER TABLE {tabla} ADD COLUMN alias TEXT NOT NULL DEFAULT ''")
     if "token" not in columnas("personas"):
         con.execute("ALTER TABLE personas ADD COLUMN token TEXT")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS personas_token ON personas(token)")
@@ -353,9 +358,9 @@ def resumen(sorteo):
 def numeros_jugados(sorteo_id):
     """Todos los números que juego en el sorteo (míos y compartidos), sin repetir, con lo que juego en cada uno."""
     return get_db().execute(
-        "SELECT numero, SUM(importe) AS importe_cent, GROUP_CONCAT(de, ' · ') AS de FROM ("
-        " SELECT numero, importe_cent AS importe, 'mío' AS de FROM billetes WHERE sorteo_id=?"
-        " UNION ALL SELECT c.numero, c.importe_cent, p.nombre FROM compartidos c JOIN personas p ON p.id=c.persona_id"
+        "SELECT numero, MAX(alias) AS alias, SUM(importe) AS importe_cent, GROUP_CONCAT(de, ' · ') AS de FROM ("
+        " SELECT numero, alias, importe_cent AS importe, 'mío' AS de FROM billetes WHERE sorteo_id=?"
+        " UNION ALL SELECT c.numero, c.alias, c.importe_cent, p.nombre FROM compartidos c JOIN personas p ON p.id=c.persona_id"
         " WHERE c.sorteo_id=?) GROUP BY numero ORDER BY numero", (sorteo_id, sorteo_id)).fetchall()
 
 

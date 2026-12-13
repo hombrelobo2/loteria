@@ -9,10 +9,10 @@
   {% if billetes|length > 4 %}<input type="search" class="buscador" placeholder="🔍 Buscar número, sitio o persona" data-buscar=".lista-numeros > li">{% endif %}
   <ul class="lista-numeros">
     {% for b in billetes %}
-    <li data-texto="{{ b.numero }} {{ b.origen }} {% for r in b.repartos %}{{ r.nombre }} {% endfor %}">
+    <li data-texto="{{ b.numero }} {{ b.alias }} {{ b.origen }} {% for r in b.repartos %}{{ r.nombre }} {% endfor %}">
       <a class="decimo{{ ' con-premio' if b.premio_cent }}" href="{{ url_for('mio', bid=b.id) }}">
         <div class="decimo-izq">
-          <div class="numero">{{ b.numero }}</div>
+          <div class="numero">{{ b.numero }}{{ alias(b) }}</div>
           <div class="decimo-origen">{{ b.origen or '—' }}</div>
         </div>
         <div class="decimo-der">

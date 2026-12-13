@@ -30,7 +30,7 @@
     {% for b, r, _s in c.repartos %}
     <li id="r-{{ r.id }}" class="tarjeta">
       <div class="fila-reparto">
-        <div><span class="numero-medio">{{ b.numero }}</span>
+        <div><span class="numero-medio">{{ b.numero }}{{ alias(b) }}</span>
           <div class="peq"><span class="chip-reparto {{ r.tipo }}">{{ {'vendido': '💶 Me lo pagas', 'cambiado': '🔁 Cambio', 'regalado': '🎁 Regalo'}[r.tipo] }}</span>
             {% if r.tipo == 'vendido' %}{{ '✔ pagado' if r.pagado else '⏳ sin pagar' }}{% endif %}</div>
           {% if b.premio_extra %}<div class="peq">🧺 {{ b.premio_extra }}</div>{% endif %}
@@ -52,7 +52,7 @@
     {% for x, _s in c.compartidos %}
     <li id="c-{{ x.id }}" class="tarjeta">
       <div class="fila-reparto">
-        <div><span class="numero-medio">{{ x.numero }}</span>
+        <div><span class="numero-medio">{{ x.numero }}{{ alias(x) }}</span>
           <div class="peq"><span class="chip-reparto {{ x.tipo }}">{{ {'vendido': '💶 Te lo pago', 'cambiado': '🔁 Cambio', 'regalado': '🎁 Me lo regalas'}[x.tipo] }}</span>
             {% if x.tipo == 'vendido' %}{{ '✔ pagado' if x.pagado else '⏳ te lo debo' }}{% endif %}</div>
           {% if x.premio_cent %}<div class="peq"><b>🏆 Premio: {{ x.premio_cent|euros }}</b>{{ ' · cobrado' if x.cobrado }}</div>{% endif %}

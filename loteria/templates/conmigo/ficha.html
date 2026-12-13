@@ -7,7 +7,7 @@
   <div class="ticket otro">
     <div class="izq">
       <div class="adorno">{{ sorteo.nombre }}</div>
-      <div class="numero-grande">{{ c.numero }}</div>
+      <div class="numero-grande">{{ c.numero }}{{ alias(c) }}</div>
       <div>Me lo comparte <a href="{{ url_for('persona', pid=c.persona_id) }}" style="color:inherit"><b>{{ c.nombre }}</b></a></div>
       {% if c.origen %}<div class="peq">{{ c.origen }}</div>{% endif %}
       <div class="peq" style="margin-top:6px">{{ chip_confirmado(c) }}</div>

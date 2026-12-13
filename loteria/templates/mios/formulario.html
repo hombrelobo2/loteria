@@ -14,6 +14,8 @@
         <input type="text" id="importe" name="importe" inputmode="decimal" required value="{{ f.importe or '' }}" placeholder="20">
         <div class="ayuda">Un décimo: {{ sorteo.precio_decimo_cent|euros }}. Dos: {{ (sorteo.precio_decimo_cent * 2)|euros }}.</div></div>
     </div>
+    <div class="campo"><label for="alias">Pseudónimo <span class="muted peq">(opcional, se ve en grande junto al número)</span></label>
+      <input type="text" id="alias" name="alias" maxlength="20" value="{{ f.alias or '' }}" placeholder="OFICINA, PEÑA, ABUELA…" style="text-transform:uppercase"></div>
     <div class="campo"><label for="origen">De dónde es</label>
       <input type="text" id="origen" name="origen" maxlength="120" list="lista-origenes" value="{{ f.origen or '' }}"
              placeholder="Administración nº 3, bar Manolo, la peña…">

@@ -48,7 +48,7 @@
   <h3 style="margin-top:22px">Le comparto</h3>
   <ul class="lista-pendientes">
     {% for b, r, s_ in c.repartos %}
-    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ r.id }}"><span class="num-mini">{{ b.numero }}</span> {{ r.importe_cent|euros }}{% if todos %} <span class="peq muted">{{ s_.nombre }}</span>{% endif %}
+    <li><a href="{{ url_for('mio', bid=b.id) }}#r-{{ r.id }}"><span class="num-mini">{{ b.numero }}{{ alias(b) }}</span> {{ r.importe_cent|euros }}{% if todos %} <span class="peq muted">{{ s_.nombre }}</span>{% endif %}
       {% if r.tipo == 'vendido' %}<span class="estado {{ 'confirmado' if r.pagado else 'pendiente' }}">{{ 'pagado' if r.pagado else 'sin pagar' }}</span>
       {% else %}<span class="estado">{{ TIPO_DOY[r.tipo] }}{{ ' ✔' if r.tipo == 'cambiado' and r.pagado }}</span>{% endif %}
       {% if r.premio_cent %}<span class="estado {{ 'confirmado' if r.premio_pagado else 'rechazado' }}">🏆 {{ r.premio_cent|euros }}</span>{% endif %}
@@ -60,7 +60,7 @@
   <h3 style="margin-top:22px">Me comparte</h3>
   <ul class="lista-pendientes">
     {% for x, s_ in c.compartidos %}
-    <li><a href="{{ url_for('conmigo_ficha', cid=x.id) }}"><span class="num-mini">{{ x.numero }}</span> {{ x.importe_cent|euros }}{% if todos %} <span class="peq muted">{{ s_.nombre }}</span>{% endif %}
+    <li><a href="{{ url_for('conmigo_ficha', cid=x.id) }}"><span class="num-mini">{{ x.numero }}{{ alias(x) }}</span> {{ x.importe_cent|euros }}{% if todos %} <span class="peq muted">{{ s_.nombre }}</span>{% endif %}
       {% if x.tipo == 'vendido' %}<span class="estado {{ 'confirmado' if x.pagado else 'rechazado' }}">{{ 'pagado' if x.pagado else 'le debo' }}</span>
       {% else %}<span class="estado">{{ TIPO_RECIBO[x.tipo] }}{{ ' ✔' if x.tipo == 'cambiado' and x.pagado }}</span>{% endif %}
       {% if x.premio_cent %}<span class="estado {{ 'confirmado' if x.cobrado else 'pendiente' }}">🏆 {{ x.premio_cent|euros }}</span>{% endif %}

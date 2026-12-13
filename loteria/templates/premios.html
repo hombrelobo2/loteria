@@ -13,7 +13,7 @@
       {% for n in numeros %}
       <li class="{{ 'con-premio' if n.premio_cent }}">
         <div>
-          <span class="numero-medio">{{ n.numero }}</span>
+          <span class="numero-medio">{{ n.numero }}{{ alias(n) }}</span>
           <div class="peq muted">Juego {{ n.importe_cent|euros }} · {{ n.de }}</div>
           {% if n.premio_cent %}<div class="peq positivo"><b>Me tocan {{ n.premio_cent|euros }}</b>{% if n.premio_neto_cent != n.premio_cent %} · {{ n.premio_neto_cent|euros }} neto{% endif %}</div>{% endif %}
         </div>
@@ -28,7 +28,7 @@
     <ul class="lista-premios">
       {% for tabla, x in extras %}
       <li>
-        <div><span class="numero-medio">{{ x.numero }}</span><div class="peq">{{ x.premio_extra }}</div></div>
+        <div><span class="numero-medio">{{ x.numero }}{{ alias(x) }}</span><div class="peq">{{ x.premio_extra }}</div></div>
         <select name="extra_{{ tabla }}_{{ x.id }}" style="max-width:150px">
           {% for k, t in ESTADOS_EXTRA.items() %}<option value="{{ k }}" {{ 'selected' if x.premio_extra_estado == k }}>{{ t|capitalize }}</option>{% endfor %}
         </select>

@@ -176,7 +176,8 @@ def test_balance_tipos_y_enlace():
     tok = _csrf(c.get("/entrar").text)
     c.post("/entrar", data={"_csrf": tok, "clave": "s"})
     tok = _csrf(c.get("/ajustes").text)
-    r = c.post("/mios/nuevo", data={"_csrf": tok, "numero": "12345", "importe": "60", "premio_extra": "Cesta"})
+    r = c.post("/mios/nuevo", data={"_csrf": tok, "numero": "12345", "importe": "60", "premio_extra": "Cesta",
+                                   "alias": "Oficina"})
     bid = int(r.headers["Location"].rstrip("/").split("/")[-1])
     assert "premio asociado" in c.get("/mios").text and ">🧺 pendiente<" not in c.get("/mios").text
     # A Eva: 10 € vendidos, 10 € cambiados (ella me cambia 5 €) y 5 € regalados
@@ -199,8 +200,10 @@ def test_balance_tipos_y_enlace():
     # Un solo WhatsApp con todo y el enlace
     r = c.post(f"/personas/{pid}/whatsapp", data={"_csrf": tok})
     texto = unquote(r.headers["Location"])
-    assert texto.count("*12345*") == 3 and "*54321*" in texto and "me debes 15 €" in texto and "/p/" in texto
+    assert texto.count("*12345 OFICINA*") == 3 and "*54321*" in texto and "me debes 15 €" in texto and "/p/" in texto
     assert "🎁 Es un regalo" in texto
+    assert "*12345 OFICINA*" in texto
+    assert '12345 <span class="alias">Oficina</span>' in c.get("/mios").text
     assert all(r["enviado"] for r in D_repartos(app))
     # Enlace personal: sin contraseña, solo lo suyo
     enlace = re.search(r"/p/[A-Za-z0-9_-]+", texto).group(0)
@@ -233,6 +236,7 @@ def test_migracion_sin_perder_datos():
     viejo = D.SCHEMA.replace("    tipo TEXT NOT NULL DEFAULT 'vendido',       -- vendido / cambiado / regalado (ver TIPOS)\n", "")
     viejo = re.sub(r"    confirmado INTEGER,.*\n    confirmado_en TEXT,\n", "", viejo)
     viejo = viejo.replace("    notas TEXT NOT NULL DEFAULT '',\n    token TEXT", "    notas TEXT NOT NULL DEFAULT ''")
+    viejo = re.sub(r"    alias TEXT NOT NULL DEFAULT '',.*\n", "", viejo)
     con = sqlite3.connect(os.path.join(tmp, D.ARCHIVO_BD))
     con.executescript(viejo)
     con.executescript("INSERT INTO sorteos (nombre, fecha) VALUES ('Navidad 2026', '2026-12-22');"
@@ -247,6 +251,7 @@ def test_migracion_sin_perder_datos():
     with app.app_context():
         r = dict(D.get_db().execute("SELECT * FROM repartos").fetchone())
         b = D.balance_personas([D.sorteo_activo()])[1]
+    assert "alias" not in viejo
     assert r["tipo"] == "vendido" and r["importe_cent"] == 500 and r["confirmado"] is None
     assert b["neto"] == 200
 

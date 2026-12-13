@@ -458,3 +458,6 @@ form.en-linea { display: inline; }
 .libro.balance-detalle .fila .puntos { display: none; }
 .opciones-cuenta[data-tipo] > label { min-width: 0; padding: 8px; gap: 6px; font-size: .9rem; flex-wrap: wrap; justify-content: center; text-align: center; }
 .opciones-cuenta[data-tipo] { gap: 6px; }
+/* Pseudónimo junto al número: mismo tamaño y letra que el número */
+.alias { text-transform: uppercase; overflow-wrap: anywhere; }
+.num-mini .alias { margin-right: .3em; }
