@@ -1,0 +1,6 @@
+{# Chip con lo que ha contestado la persona en su enlace personal #}
+{% macro chip_confirmado(x) %}
+{% if x.confirmado == 1 %}<span class="chip-reparto pagado" title="{{ x.confirmado_en|fecha }}">👍 confirmado</span>
+{% elif x.confirmado == 0 %}<span class="chip-reparto no-confirmado" title="{{ x.confirmado_en|fecha }}">👎 no confirmado</span>
+{% else %}<span class="chip-reparto">❔ sin responder</span>{% endif %}
+{% endmacro %}

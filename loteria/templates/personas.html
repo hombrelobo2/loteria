@@ -3,21 +3,28 @@
 {% block titulo %}Personas · {{ aj.titulo }}{% endblock %}
 {% block contenido %}
 <section>
-  <div class="titulo-seccion"><h2>Personas</h2><span class="muted">Cuentas de {{ sorteo.nombre }}</span></div>
+  <div class="titulo-seccion"><h2>Balance por persona</h2></div>
+  <div class="botones" style="margin-bottom:12px">
+    <a class="btn peq {{ 'sec' if todos else '' }}" href="{{ url_for('personas') }}">{{ sorteo.nombre }}</a>
+    <a class="btn peq {{ '' if todos else 'sec' }}" href="{{ url_for('personas', todos=1) }}">Todos los sorteos</a>
+  </div>
+  <div class="cifras" style="margin-bottom:14px">
+    <div class="cifra"><b class="{{ 'positivo' if not total.me_deben }}">{{ total.me_deben|euros }}</b><span>me deben en total</span></div>
+    <div class="cifra"><b class="{{ 'negativo' if total.debo else 'positivo' }}">{{ total.debo|euros }}</b><span>debo en total</span></div>
+  </div>
   <ul class="lista-personas">
     {% for p in personas %}{% set c = cuentas.get(p.id) %}
     <li>
-      <a href="{{ url_for('persona', pid=p.id) }}" class="tarjeta fila-persona">
+      <a href="{{ url_for('persona', pid=p.id, todos=1) if todos else url_for('persona', pid=p.id) }}" class="tarjeta fila-persona">
         <div>
           <b>{{ p.nombre }}</b>
           <div class="peq muted">{{ p.telefono or 'sin móvil' }}{% if c %} · {{ c.repartos|length }} le comparto · {{ c.compartidos|length }} me comparte{% endif %}</div>
         </div>
         <div class="saldos">
-          {% if c and c.me_debe %}<span class="estado pendiente">me debe {{ c.me_debe|euros }}</span>{% endif %}
-          {% if c and c.le_debo %}<span class="estado rechazado">le debo {{ c.le_debo|euros }}</span>{% endif %}
-          {% if c and c.premio_le_debo %}<span class="estado rechazado">🏆 le debo {{ c.premio_le_debo|euros }}</span>{% endif %}
-          {% if c and c.premio_me_debe %}<span class="estado pendiente">🏆 me debe {{ c.premio_me_debe|euros }}</span>{% endif %}
-          {% if c and not (c.me_debe or c.le_debo or c.premio_le_debo or c.premio_me_debe) %}<span class="estado confirmado">en paz</span>{% endif %}
+          {% if c and c.neto > 0 %}<span class="estado pendiente">te debe {{ c.neto|euros }}</span>
+          {% elif c and c.neto < 0 %}<span class="estado rechazado">le debes {{ (-c.neto)|euros }}</span>
+          {% elif c %}<span class="estado confirmado">en paz</span>{% endif %}
+          {% if c and c.premios %}<span class="estado">🏆 incluye premios</span>{% endif %}
         </div>
       </a>
     </li>

@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS personas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre TEXT NOT NULL,
     telefono TEXT NOT NULL DEFAULT '',
-    notas TEXT NOT NULL DEFAULT ''
+    notas TEXT NOT NULL DEFAULT '',
+    token TEXT                                  -- enlace personal para confirmar sus participaciones
 );
 
 -- A) Mis números: lo que he comprado yo
@@ -51,9 +52,12 @@ CREATE TABLE IF NOT EXISTS repartos (
     billete_id INTEGER NOT NULL REFERENCES billetes(id) ON DELETE CASCADE,
     persona_id INTEGER NOT NULL REFERENCES personas(id),
     importe_cent INTEGER NOT NULL CHECK (importe_cent > 0),
-    pagado INTEGER NOT NULL DEFAULT 0,          -- 1 = ya me ha pagado su parte
+    tipo TEXT NOT NULL DEFAULT 'vendido',       -- vendido / cambiado / regalado (ver TIPOS)
+    pagado INTEGER NOT NULL DEFAULT 0,          -- 1 = ya me ha pagado su parte (en un cambio: saldado)
     premio_pagado INTEGER NOT NULL DEFAULT 0,   -- 1 = ya le he pagado su parte del premio
     enviado TEXT,                               -- cuándo le mandé el resguardo por WhatsApp
+    confirmado INTEGER,                         -- lo que contesta la persona en su enlace: 1 sí, 0 no, NULL sin responder
+    confirmado_en TEXT,
     notas TEXT NOT NULL DEFAULT '',
     creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -66,12 +70,15 @@ CREATE TABLE IF NOT EXISTS compartidos (
     persona_id INTEGER NOT NULL REFERENCES personas(id),
     origen TEXT NOT NULL DEFAULT '',
     importe_cent INTEGER NOT NULL CHECK (importe_cent > 0),   -- lo que juego yo
-    pagado INTEGER NOT NULL DEFAULT 0,          -- 1 = ya le he pagado mi parte
+    tipo TEXT NOT NULL DEFAULT 'vendido',       -- vendido / cambiado / regalado (ver TIPOS)
+    pagado INTEGER NOT NULL DEFAULT 0,          -- 1 = ya le he pagado mi parte (en un cambio: saldado)
     foto TEXT,                                  -- resguardo de que me lo comparte
     premio_extra TEXT NOT NULL DEFAULT '',
     premio_extra_estado TEXT NOT NULL DEFAULT 'pendiente'
         CHECK (premio_extra_estado IN ('pendiente', 'tocado', 'no')),
     cobrado INTEGER NOT NULL DEFAULT 0,         -- 1 = ya he cobrado mi parte del premio
+    confirmado INTEGER,                         -- lo que contesta la persona en su enlace: 1 sí, 0 no, NULL sin responder
+    confirmado_en TEXT,
     notas TEXT NOT NULL DEFAULT '',
     creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -84,6 +91,27 @@ CREATE TABLE IF NOT EXISTS premiados (
     PRIMARY KEY (sorteo_id, numero)
 );
 """
+
+# Cómo se comparte una participación. Solo «vendido» genera deuda por sí solo; un cambio se compensa
+# con lo que la otra persona me da a mí (la diferencia queda en el balance); un regalo no se paga.
+TIPOS = ("vendido", "cambiado", "regalado")
+
+
+def migrar(con):
+    """Cambios de esquema sobre bases de datos ya existentes, sin perder datos (solo se añaden columnas)."""
+    def columnas(tabla):
+        return {r[1] for r in con.execute(f"PRAGMA table_info({tabla})")}
+    for tabla in ("repartos", "compartidos"):
+        cols = columnas(tabla)
+        if "tipo" not in cols:      # 1.1.0: lo que ya había se queda como «vendido», que es como funcionaba
+            con.execute(f"ALTER TABLE {tabla} ADD COLUMN tipo TEXT NOT NULL DEFAULT 'vendido'")
+        if "confirmado" not in cols:
+            con.execute(f"ALTER TABLE {tabla} ADD COLUMN confirmado INTEGER")
+            con.execute(f"ALTER TABLE {tabla} ADD COLUMN confirmado_en TEXT")
+    if "token" not in columnas("personas"):
+        con.execute("ALTER TABLE personas ADD COLUMN token TEXT")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS personas_token ON personas(token)")
+
 
 DEFAULTS = {
     "titulo": "Lotería de Navidad",
@@ -127,6 +155,7 @@ def init_db(app):
     con = sqlite3.connect(ruta_bd(app.config["DATA_DIR"]), timeout=15)
     con.execute("PRAGMA journal_mode = WAL")
     con.executescript(SCHEMA)
+    migrar(con)
     for k, v in DEFAULTS.items():
         con.execute("INSERT OR IGNORE INTO ajustes (clave, valor) VALUES (?, ?)", (k, v))
     if not con.execute("SELECT 1 FROM sorteos LIMIT 1").fetchone():
@@ -186,6 +215,24 @@ def persona_por_nombre(nombre, telefono=""):
     return db.execute("INSERT INTO personas (nombre, telefono) VALUES (?, ?)", (nombre, telefono)).lastrowid
 
 
+def token_persona(pid, nuevo=False):
+    """Token del enlace personal (se crea la primera vez; `nuevo` lo cambia y el enlace anterior deja de valer)."""
+    import secrets
+    db = get_db()
+    t = None if nuevo else db.execute("SELECT token FROM personas WHERE id=?", (pid,)).fetchone()["token"]
+    if not t:
+        t = secrets.token_urlsafe(18)
+        db.execute("UPDATE personas SET token=? WHERE id=?", (t, pid))
+        db.commit()
+    return t
+
+
+def persona_por_token(token):
+    if not token or len(token) < 20:
+        return None
+    return get_db().execute("SELECT * FROM personas WHERE token=?", (token,)).fetchone()
+
+
 def origenes(sorteo_id):
     """Orígenes ya usados (para sugerirlos al escribir)."""
     return [r[0] for r in get_db().execute(
@@ -219,6 +266,11 @@ def premios(sorteo_id):
 
 # ---------------------------------------------------------------- consultas con cuentas
 
+def debe_dinero(x):
+    """Una participación vendida y sin pagar (los cambios y regalos van aparte en el balance)."""
+    return x["tipo"] == "vendido" and not x["pagado"]
+
+
 def billetes(sorteo):
     """Mis números con sus repartos y todas las cuentas hechas."""
     db = get_db()
@@ -242,7 +294,7 @@ def billetes(sorteo):
         d["repartos"] = por_billete.get(b["id"], [])
         d["repartido_cent"] = sum(r["importe_cent"] for r in d["repartos"])
         d["mio_cent"] = d["importe_cent"] - d["repartido_cent"]
-        d["por_cobrar_cent"] = sum(r["importe_cent"] for r in d["repartos"] if not r["pagado"])
+        d["por_cobrar_cent"] = sum(r["importe_cent"] for r in d["repartos"] if debe_dinero(r))
         d["premio_decimo_cent"] = prem.get(b["numero"], 0)
         d["premio_cent"] = parte_premio(d["premio_decimo_cent"], d["importe_cent"], precio)
         d["premio_repartir_cent"] = sum(r["premio_cent"] for r in d["repartos"])
@@ -280,12 +332,12 @@ def resumen(sorteo):
         "repartido_cent": sum(b["repartido_cent"] for b in bs),
         "mio_en_mios_cent": sum(b["mio_cent"] for b in bs),
         "por_cobrar_cent": sum(b["por_cobrar_cent"] for b in bs),
-        "n_por_cobrar": sum(1 for b in bs for x in b["repartos"] if not x["pagado"]),
+        "n_por_cobrar": sum(1 for b in bs for x in b["repartos"] if debe_dinero(x)),
         "n_sin_enviar": sum(1 for b in bs for x in b["repartos"] if not x["enviado"]),
         "n_compartidos": len(cs),
         "juego_en_otros_cent": sum(c["importe_cent"] for c in cs),
-        "por_pagar_cent": sum(c["importe_cent"] for c in cs if not c["pagado"]),
-        "n_por_pagar": sum(1 for c in cs if not c["pagado"]),
+        "por_pagar_cent": sum(c["importe_cent"] for c in cs if debe_dinero(c)),
+        "n_por_pagar": sum(1 for c in cs if debe_dinero(c)),
         "sin_resguardo": sum(1 for c in cs if not c["foto"]),
         "premio_mio_cent": sum(b["premio_mio_cent"] for b in bs) + sum(c["premio_cent"] for c in cs),
         "premio_mio_neto_cent": sum(b["premio_mio_neto_cent"] for b in bs) + sum(c["premio_neto_cent"] for c in cs),
@@ -305,3 +357,53 @@ def numeros_jugados(sorteo_id):
         " SELECT numero, importe_cent AS importe, 'mío' AS de FROM billetes WHERE sorteo_id=?"
         " UNION ALL SELECT c.numero, c.importe_cent, p.nombre FROM compartidos c JOIN personas p ON p.id=c.persona_id"
         " WHERE c.sorteo_id=?) GROUP BY numero ORDER BY numero", (sorteo_id, sorteo_id)).fetchall()
+
+
+def balance_personas(lista_sorteos):
+    """Balance con cada persona en los sorteos dados. {persona_id: {...}}.
+
+    Signo del neto: positivo = me debe, negativo = le debo. Entra:
+      · vendido sin pagar: lo que me deben / lo que debo;
+      · cambiado sin saldar: lo que le doy cuenta a mi favor y lo que me da, en contra,
+        así un cambio igualado queda en 0 y solo pesa la diferencia;
+      · regalado: no cuenta dinero (se enseña aparte);
+      · premios: lo que me toca cobrar y no he cobrado, y lo que tengo que pagar y no he pagado.
+    """
+    c = {}
+
+    def de(pid):
+        return c.setdefault(pid, {
+            "me_debe": 0, "le_debo": 0, "cambio_doy": 0, "cambio_recibo": 0,
+            "regalo_doy": 0, "regalo_recibo": 0, "premio_le_debo": 0, "premio_me_debe": 0,
+            "repartos": [], "compartidos": []})
+
+    for s in lista_sorteos:
+        for b in billetes(s):
+            for r in b["repartos"]:
+                x = de(r["persona_id"])
+                x["repartos"].append((b, r, s))
+                if debe_dinero(r):
+                    x["me_debe"] += r["importe_cent"]
+                elif r["tipo"] == "cambiado" and not r["pagado"]:
+                    x["cambio_doy"] += r["importe_cent"]
+                elif r["tipo"] == "regalado":
+                    x["regalo_doy"] += r["importe_cent"]
+                if not r["premio_pagado"]:
+                    x["premio_le_debo"] += r["premio_cent"]
+        for cc in compartidos(s):
+            x = de(cc["persona_id"])
+            x["compartidos"].append((cc, s))
+            if debe_dinero(cc):
+                x["le_debo"] += cc["importe_cent"]
+            elif cc["tipo"] == "cambiado" and not cc["pagado"]:
+                x["cambio_recibo"] += cc["importe_cent"]
+            elif cc["tipo"] == "regalado":
+                x["regalo_recibo"] += cc["importe_cent"]
+            if not cc["cobrado"]:
+                x["premio_me_debe"] += cc["premio_cent"]
+    for x in c.values():
+        x["cambio_dif"] = x["cambio_doy"] - x["cambio_recibo"]
+        x["dinero"] = x["me_debe"] - x["le_debo"] + x["cambio_dif"]
+        x["premios"] = x["premio_me_debe"] - x["premio_le_debo"]
+        x["neto"] = x["dinero"] + x["premios"]
+    return c

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% from "_confirmado.html" import chip_confirmado %}
+{% block titulo %}{{ p.nombre }} · {{ aj.titulo }}{% endblock %}
+{% block cabecera %}
+<header class="cabecera">
+  <div class="contenedor">
+    <div class="adorno">{{ s.nombre }}</div>
+    <h1>Hola, {{ p.nombre.split(' ')[0] }}</h1>
+    <p style="margin:0">Revisa cada número y dime si está bien.</p>
+  </div>
+</header>
+{% endblock %}
+{% block contenido %}
+{% macro responder(area, x) %}
+<div class="botones acciones-reparto">
+  {% for v, t, cl in [('si', '👍 Está bien', 'verde'), ('no', '👎 No es así', 'fantasma')] %}
+  <form method="post" action="{{ url_for('publica_responder', token=token, area=area, iid=x.id, respuesta=v) }}" class="en-linea">
+    {{ csrf() }}<button class="btn peq {{ cl if (x.confirmado == (1 if v == 'si' else 0)) or x.confirmado is none else 'sec' }}">{{ t }}</button>
+  </form>
+  {% endfor %}
+  {{ chip_confirmado(x) }}
+</div>
+{% endmacro %}
+
+{% if c.repartos %}
+<section>
+  <div class="titulo-seccion"><h2>🎟️ Juegas en mis números</h2></div>
+  <ul class="lista-repartos">
+    {% for b, r, _s in c.repartos %}
+    <li id="r-{{ r.id }}" class="tarjeta">
+      <div class="fila-reparto">
+        <div><span class="numero-medio">{{ b.numero }}</span>
+          <div class="peq"><span class="chip-reparto {{ r.tipo }}">{{ {'vendido': '💶 Me lo pagas', 'cambiado': '🔁 Cambio', 'regalado': '🎁 Regalo'}[r.tipo] }}</span>
+            {% if r.tipo == 'vendido' %}{{ '✔ pagado' if r.pagado else '⏳ sin pagar' }}{% endif %}</div>
+          {% if b.premio_extra %}<div class="peq">🧺 {{ b.premio_extra }}</div>{% endif %}
+          {% if r.premio_cent %}<div class="peq"><b>🏆 Premio: {{ r.premio_cent|euros }}</b>{{ ' · pagado' if r.premio_pagado }}</div>{% endif %}
+        </div>
+        <div class="importe-reparto">{{ r.importe_cent|euros }}</div>
+      </div>
+      {{ responder('r', r) }}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if c.compartidos %}
+<section>
+  <div class="titulo-seccion"><h2>🤝 Juego yo en tus números</h2></div>
+  <ul class="lista-repartos">
+    {% for x, _s in c.compartidos %}
+    <li id="c-{{ x.id }}" class="tarjeta">
+      <div class="fila-reparto">
+        <div><span class="numero-medio">{{ x.numero }}</span>
+          <div class="peq"><span class="chip-reparto {{ x.tipo }}">{{ {'vendido': '💶 Te lo pago', 'cambiado': '🔁 Cambio', 'regalado': '🎁 Me lo regalas'}[x.tipo] }}</span>
+            {% if x.tipo == 'vendido' %}{{ '✔ pagado' if x.pagado else '⏳ te lo debo' }}{% endif %}</div>
+          {% if x.premio_cent %}<div class="peq"><b>🏆 Premio: {{ x.premio_cent|euros }}</b>{{ ' · cobrado' if x.cobrado }}</div>{% endif %}
+        </div>
+        <div class="importe-reparto">{{ x.importe_cent|euros }}</div>
+      </div>
+      {{ responder('c', x) }}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if not c.repartos and not c.compartidos %}<p class="muted centro">No hay nada apuntado contigo en {{ s.nombre }}.</p>
+{% else %}
+<section>
+  <div class="tarjeta libro centro">
+    {% if c.neto > 0 %}<h3>En total me debes {{ c.neto|euros }}</h3>
+    {% elif c.neto < 0 %}<h3>En total te debo {{ (-c.neto)|euros }}</h3>
+    {% else %}<h3>✅ Estamos en paz</h3>{% endif %}
+    <p class="peq muted" style="margin:0">Si algo no cuadra, pulsa «No es así» y me lo dices por WhatsApp.</p>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

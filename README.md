@@ -8,7 +8,7 @@
 - **🤝 Me comparten:** número, **quién te lo comparte**, cuánto juegas, si **ya le has pagado**, el **resguardo** (foto o PDF), el premio que te corresponde y si **está cobrado**. Botón 💬 para reclamar el resguardo, pagar o cobrar.
 - **🏆 Premios:** pones lo que da **cada décimo** en los números que han salido y la app calcula la parte de cada uno según lo que juega, en **bruto y neto** (Hacienda retiene el 20 % de lo que pase de 40.000 € por décimo): lo que te toca, lo que tienes que pagar a quien compartes y lo que te tienen que pagar a ti. 💬 para avisar a cada uno de su premio.
 - **🏠 Resumen:** lo que juegas en total, quién te debe, a quién debes, resguardos sin enviar, premios asociados y premios.
-- **👥 Personas:** agenda común (se rellena sola); por persona, lo que te debe y le debes, y si os compensáis.
+- **👥 Personas (balance):** agenda común (se rellena sola) con el **balance neto** de cada persona: «te debe X» o «le debes X», sumando lo **vendido** sin pagar, la diferencia de los **cambios**, los **regalos** (visibles, sin deuda) y los premios por pagar o cobrar. Del sorteo activo o de todos. En su ficha, **💬 un solo WhatsApp** con todos sus números y el balance, y un **🔗 enlace personal** donde la persona confirma cada participación (👍/👎) sin contraseña; la respuesta queda apuntada en la app. El enlace solo abre desde la red de casa (o con VPN).
 - **⚙️ Ajustes:** **varios sorteos** (Navidad 2026, El Niño 2027…; cada uno con su precio de décimo, los anteriores se conservan), copia de seguridad **.zip** (con las fotos) e importarla, exportar a **CSV**, y **Telegram**: aviso al apuntar premios y copia nocturna.
 
 > **Sobre WhatsApp:** una web no puede mandar mensajes sola. Los botones 💬 abren el chat de esa persona con el texto escrito; adjuntas la foto y pulsas enviar.
@@ -51,6 +51,7 @@ Actualizar: `bash /opt/loteria/deploy/actualizar.sh`.
 | `TZ` | `.env` / compose | `Europe/Madrid` | Zona horaria |
 | `LOTERIA_ADMIN_PASSWORD` | `.env` / variables de Portainer | se genera | Contraseña para entrar; la generada se guarda en `/data/.admin_password` |
 | `LOTERIA_SECRET_KEY` | `.env` | se genera | Firma de sesiones; la generada se guarda en `/data/.secret_key` |
+| `LOTERIA_URL_BASE` | `.env` / compose | vacío | Dirección de los enlaces personales (p. ej. `http://192.168.1.5:8530`). Solo abren desde la red local o con VPN |
 | `LOTERIA_COOKIE_SECURE` | `.env` / compose | `0` | `0` para entrar por `http://IP:puerto`; `1` solo si hay HTTPS delante |
 | `LOTERIA_COPIA_HORA` | `.env` / compose | `03:20` | Hora de la copia nocturna por Telegram (si está activada en Ajustes) |
 

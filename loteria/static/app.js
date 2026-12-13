@@ -49,6 +49,15 @@
     });
   });
 
+  // Tipo de participación: la casilla «pagado» solo tiene sentido si es vendido
+  document.querySelectorAll('[data-tipo]').forEach(function (g) {
+    var form = g.closest('form'), pago = form && form.querySelector('[data-solo-vendido]');
+    if (!pago) return;
+    function ver() { var m = g.querySelector('input:checked'); pago.hidden = m && m.value !== 'vendido'; }
+    g.querySelectorAll('input').forEach(function (i) { i.addEventListener('change', ver); });
+    ver();
+  });
+
   // Buscar en las listas de números
   document.querySelectorAll('[data-buscar]').forEach(function (inp) {
     var filas = document.querySelectorAll(inp.dataset.buscar);

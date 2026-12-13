@@ -4,7 +4,7 @@ Lotería de Navidad de una persona, desde el móvil y en la red local: mis núme
 
 - **Repo:** https://github.com/hombrelobo2/loteria (GPL-3.0, «Code por Hombrelobo»)
 - **Origen:** infraestructura de Gestión Menú 1.1.1 (Docker, Portainer, entrypoint, copias, Telegram, deploy/); la app es nueva.
-- **Versión actual:** 1.0.0 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
+- **Versión actual:** 1.1.0 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
 
 ## Despliegue
 
@@ -26,9 +26,9 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 
 ## Modelo de datos (importes en céntimos)
 - `ajustes` (título, sorteo activo, Telegram), `sorteos(id, nombre, fecha, precio_decimo_cent)`.
-- `personas(id, nombre, telefono, notas)`: agenda común; se crea sola al escribir un nombre nuevo (sin distinguir mayúsculas).
-- `billetes(sorteo, numero, origen, importe_cent, foto, premio_extra, premio_extra_estado, notas)` + `repartos(billete, persona, importe_cent, pagado, premio_pagado, enviado, notas)`.
-- `compartidos(sorteo, numero, persona, origen, importe_cent, pagado, foto, premio_extra, premio_extra_estado, cobrado, notas)`.
+- `personas(id, nombre, telefono, notas, token)`: agenda común; se crea sola al escribir un nombre nuevo (sin distinguir mayúsculas).
+- `billetes(sorteo, numero, origen, importe_cent, foto, premio_extra, premio_extra_estado, notas)` + `repartos(billete, persona, importe_cent, tipo, pagado, premio_pagado, enviado, confirmado, confirmado_en, notas)`.
+- `compartidos(sorteo, numero, persona, origen, importe_cent, tipo, pagado, confirmado, confirmado_en, foto, premio_extra, premio_extra_estado, cobrado, notas)`.
 - `premiados(sorteo, numero, premio_decimo_cent)`.
 
 ## Decisiones
@@ -38,10 +38,15 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 - **Repartos:** no se puede repartir más de lo comprado; un número no se repite en el mismo sorteo (se suma el importe).
 - **Fotos:** reducidas a 1600 px en JPEG (o PDF tal cual) en `/data/resguardos`, nombres `<uuid>.jpg|pdf` y solo se sirven esos.
 - **Sorteos:** varios; todo cuelga del sorteo activo. Borrar uno exige escribir «BORRAR SORTEO» y guarda copia previa.
+- **Tipos de participación (1.1.0):** `vendido` (deuda si no está pagado), `cambiado` (lo que doy cuenta a favor y lo que me dan en contra: un cambio igualado da 0; `pagado` = saldado) y `regalado` (sin deuda). Lo de antes de la 1.1.0 queda como vendido.
+- **Balance por persona:** neto = vendido sin pagar (me deben − debo) + diferencia de cambios sin saldar + premios por cobrar − premios por pagar. Sorteo activo o todos.
+- **Enlace personal:** `/p/<token>` (aleatorio, se puede cambiar) es lo único accesible sin contraseña; enseña solo lo de esa persona en el sorteo activo y guarda 👍/👎 con fecha. Cambiar importe o tipo borra la confirmación. La URL sale de `LOTERIA_URL_BASE`; al ser solo red local, el enlace solo abre desde casa o con VPN.
+- **Migraciones:** `db.migrar()` añade columnas al arrancar (y tras importar una copia) sin tocar los datos.
 - **Telegram:** aviso al guardar premios nuevos o cambiados y copia nocturna (opcional).
 
 ## Historial
 
 | Versión | Cambios |
 |---|---|
+| 1.1.0 | Balance por persona (vendido / cambiado / regalado + premios), un solo WhatsApp por persona, enlace personal para confirmar cada participación, chip «premio asociado» |
 | 1.0.0 | Primera versión: mis números con repartos y WhatsApp, me comparten con resguardo, premios bruto/neto, personas, varios sorteos, .zip/CSV, Telegram, Docker (8530) y systemd (8003) |

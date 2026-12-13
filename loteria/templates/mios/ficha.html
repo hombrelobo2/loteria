@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf, campo_persona, ver_foto, boton %}
+{% from "_confirmado.html" import chip_confirmado %}
 {% block titulo %}{{ b.numero }} · {{ aj.titulo }}{% endblock %}
 {% block contenido %}
 <section>
@@ -59,14 +60,20 @@
       <div class="fila-reparto">
         <div>
           <a class="nombre-reparto" href="{{ url_for('persona', pid=r.persona_id) }}">{{ r.nombre }}</a>
+          <div class="peq"><span class="chip-reparto {{ r.tipo }}">{{ TIPO_DOY[r.tipo] }}</span> {{ chip_confirmado(r) }}</div>
           <div class="peq muted">{{ r.telefono or 'sin móvil' }}{% if r.enviado %} · 💬 enviado {{ r.enviado|fecha }}{% endif %}</div>
           {% if r.notas %}<div class="peq">{{ r.notas }}</div>{% endif %}
         </div>
         <div class="importe-reparto">{{ r.importe_cent|euros }}</div>
       </div>
       <div class="botones acciones-reparto">
+        {% if r.tipo == 'vendido' %}
         {{ boton(url_for('reparto_accion', rid=r.id, accion='pagado'), '✔ Pagado' if r.pagado else '⏳ Sin pagar',
                  'btn peq ' ~ ('verde' if r.pagado else 'oro')) }}
+        {% elif r.tipo == 'cambiado' %}
+        {{ boton(url_for('reparto_accion', rid=r.id, accion='pagado'), '✔ Cambio saldado' if r.pagado else '🔁 Cambio sin saldar',
+                 'btn peq ' ~ ('verde' if r.pagado else 'sec')) }}
+        {% endif %}
         {% if r.wa %}{{ boton(url_for('reparto_accion', rid=r.id, accion='whatsapp'), '💬 Reenviar' if r.enviado else '💬 Enviar resguardo', 'btn wa peq', blank=True) }}
         {% else %}<span class="repetido">⚠ Sin móvil válido</span>{% endif %}
         {% if r.premio_cent %}
@@ -81,6 +88,7 @@
         <form method="post" action="{{ url_for('reparto_accion', rid=r.id, accion='editar') }}" class="fila-plato-nuevo" style="margin-top:8px">
           {{ csrf() }}
           <input type="text" name="importe" inputmode="decimal" value="{{ r.importe_cent|euros_input }}" style="max-width:110px" aria-label="Importe">
+          <select name="tipo" aria-label="Tipo" style="max-width:150px">{% for k, t in TIPO_DOY.items() %}<option value="{{ k }}" {{ 'selected' if r.tipo == k }}>{{ t }}</option>{% endfor %}</select>
           <input type="text" name="notas" maxlength="200" value="{{ r.notas }}" placeholder="Notas">
           <button class="btn sec peq">Guardar</button>
         </form>
@@ -103,7 +111,12 @@
       <div class="botones rapidos" data-rapidos="importe">
         {% for v in [500, 1000, sorteo.precio_decimo_cent] if v <= b.mio_cent %}<button type="button" class="btn sec peq" data-valor="{{ v|euros_input }}">{{ v|euros }}</button>{% endfor %}
       </div></div>
-    <div class="campo"><label class="casilla"><input type="checkbox" name="pagado" value="1"> Ya me lo ha pagado</label></div>
+    <div class="campo"><label>Cómo se lo das</label>
+      <div class="opciones-cuenta fila-3" data-tipo>
+        {% for k, t in TIPO_DOY.items() %}<label><input type="radio" name="tipo" value="{{ k }}" {{ 'checked' if k == 'vendido' }}> {{ t }}</label>{% endfor %}
+      </div>
+      <p class="ayuda">🔁 Cambiado: te da parte de un número suyo; apúntalo en «Me comparten» como cambio y solo cuenta la diferencia. 🎁 Regalado: no te debe nada.</p></div>
+    <div class="campo" data-solo-vendido><label class="casilla"><input type="checkbox" name="pagado" value="1"> Ya me lo ha pagado</label></div>
     <button class="btn">Añadir</button>
   </form>
   {% else %}
