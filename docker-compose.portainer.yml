@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Lotería para Portainer (Stacks → Add stack → Web editor, o Repository con este archivo).
 # La imagen se construye directamente desde GitHub: no hace falta clonar nada.
-# Solo red local: se entra por http://IP-del-host:8530. Cambia solo lo marcado con  <-- CAMBIA
+# Pensado para ir detrás de un proxy inverso con HTTPS (ver README → «En internet»). Cambia solo lo marcado con  <-- CAMBIA
 #
 # Variables opcionales en «Environment variables» de Portainer:
-#   LOTERIA_ADMIN_PASSWORD   contraseña para entrar (si no la pones, se genera y sale en el registro del contenedor «loteria»)
-#   LOTERIA_URL_BASE         dirección con la que se mandan los enlaces personales para confirmar (por defecto http://192.168.1.5:8530)
+#   LOTERIA_URL_BASE         dirección pública con la que se mandan los enlaces personales (p. ej. https://loteria.tudominio.es)
+#   LOTERIA_COOKIE_SECURE    1 si se entra por HTTPS (proxy inverso delante). 0 solo para http://IP en casa
+#   LOTERIA_PROXY            1 si hay un proxy inverso delante (Nginx Proxy Manager…)
+#
+# Sin secretos: el usuario y la contraseña se crean la primera vez en la web, con el código que sale en
+# el registro del contenedor «loteria», y se guardan con hash en el volumen. Se cambian en Ajustes → Acceso.
 
 x-loteria: &loteria
   build:
@@ -18,9 +22,9 @@ x-loteria: &loteria
     PUID: "1000"
     PGID: "1000"
     LOTERIA_DATA: /data
-    LOTERIA_ADMIN_PASSWORD: ${LOTERIA_ADMIN_PASSWORD:-}
-    LOTERIA_COOKIE_SECURE: "0"                            # 0: se entra por http://IP:8530 en la red local. 1 solo si pones HTTPS delante
-    LOTERIA_URL_BASE: ${LOTERIA_URL_BASE:-http://192.168.1.5:8530}   # dirección de los enlaces personales (solo abren desde la red de casa)
+    LOTERIA_COOKIE_SECURE: ${LOTERIA_COOKIE_SECURE:-1}    # 1: cookies solo por HTTPS (en internet). 0 para entrar por http://IP:8530
+    LOTERIA_PROXY: ${LOTERIA_PROXY:-1}                    # 1: detrás del proxy inverso con HTTPS
+    LOTERIA_URL_BASE: ${LOTERIA_URL_BASE:-}               # dirección pública de los enlaces personales
     LOTERIA_COPIA_HORA: "03:20"
   volumes:
     - loteria-datos:/data

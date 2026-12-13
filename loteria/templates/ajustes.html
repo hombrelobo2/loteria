@@ -47,6 +47,61 @@
     </form>
   </details>
 
+  <div class="tarjeta" style="margin-top:16px; scroll-margin-top:120px" id="acceso">
+    <h3>🔐 Acceso</h3>
+    {% if codigos_rec %}
+    <div class="aviso info">
+      <b>Códigos de recuperación.</b> Guárdalos ahora (no se vuelven a enseñar). Cada uno sirve una vez para entrar sin el móvil.
+      <pre class="codigos-rec">{% for c in codigos_rec %}{{ c }}
+{% endfor %}</pre>
+    </div>
+    {% endif %}
+
+    <h4>Verificación en dos pasos</h4>
+    {% if aj.totp_secreto %}
+      <p><span class="estado confirmado">✔ Activada</span> · quedan {{ n_rec }} códigos de recuperación.</p>
+      <form method="post" action="{{ url_for('ajustes_acceso') }}" class="fila-plato-nuevo">
+        {{ csrf() }}
+        <input type="password" name="clave_actual" required placeholder="Contraseña actual" autocomplete="current-password" aria-label="Contraseña actual">
+        <button class="btn sec peq" name="accion" value="totp_codigos">Códigos nuevos</button>
+        <button class="btn fantasma peq" name="accion" value="totp_desactivar" data-confirmar-boton="¿Quitar la verificación en dos pasos?">Desactivar</button>
+      </form>
+    {% elif totp_nuevo %}
+      <p>1. Escanea este QR con Google Authenticator (o Authy, 1Password, Aegis…).</p>
+      <div class="qr">{{ qr|safe }}</div>
+      <p class="peq muted">Si no puedes escanearlo, mete esta clave a mano: <code>{{ totp_nuevo }}</code></p>
+      <form method="post" action="{{ url_for('ajustes_acceso') }}">
+        {{ csrf() }}
+        <div class="campo"><label for="codigo-totp">2. Escribe el código que te sale</label>
+          <input type="text" id="codigo-totp" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required class="input-numero" style="max-width:200px"></div>
+        <div class="botones">
+          <button class="btn" name="accion" value="totp_activar">Activar</button>
+          <button class="btn fantasma" name="accion" value="totp_cancelar" formnovalidate>Cancelar</button>
+        </div>
+      </form>
+    {% else %}
+      <p><span class="estado rechazado">Desactivada</span> Si la app está en internet, actívala: además de la contraseña te pedirá un código del móvil.</p>
+      <form method="post" action="{{ url_for('ajustes_acceso') }}">{{ csrf() }}
+        <button class="btn" name="accion" value="totp_empezar">🔐 Activar verificación en dos pasos</button></form>
+    {% endif %}
+
+    <h4 style="margin-top:18px">Usuario y contraseña</h4>
+    <form method="post" action="{{ url_for('ajustes_acceso') }}">
+      {{ csrf() }}
+      <div class="dos-col">
+        <div class="campo"><label for="usuario">Usuario</label>
+          <input type="text" id="usuario" name="usuario" maxlength="40" required value="{{ aj.admin_usuario }}" autocomplete="username"></div>
+        <div class="campo"><label for="clave_actual">Contraseña actual</label>
+          <input type="password" id="clave_actual" name="clave_actual" required autocomplete="current-password"></div>
+        <div class="campo"><label for="clave_nueva">Contraseña nueva <span class="muted peq">(opcional)</span></label>
+          <input type="password" id="clave_nueva" name="clave_nueva" minlength="10" autocomplete="new-password"></div>
+        <div class="campo"><label for="clave_nueva2">Repite la nueva</label>
+          <input type="password" id="clave_nueva2" name="clave_nueva2" minlength="10" autocomplete="new-password"></div>
+      </div>
+      <button class="btn sec" name="accion" value="cuenta">💾 Guardar</button>
+    </form>
+  </div>
+
   <div class="tarjeta" style="margin-top:16px" id="copias">
     <h3>💾 Copia de seguridad</h3>
     <p class="ayuda" style="margin-top:-4px">Todo en un .zip: sorteos, números, repartos, agenda, premios, ajustes y las fotos de los resguardos.</p>

@@ -31,9 +31,48 @@
       {% if c.regalo_doy or c.regalo_recibo %}
       <div class="fila"><dt>🎁 Regalos, no cuentan (le regalo {{ c.regalo_doy|euros }} · me regala {{ c.regalo_recibo|euros }})</dt><span class="puntos"></span><dd>0 €</dd></div>
       {% endif %}
+      {% if c.liquidado %}
+      <div class="fila"><dt>💵 Ya saldado (pagos y condonaciones)</dt><span class="puntos"></span><dd>{{ (-c.liquidado)|euros(true) }}</dd></div>
+      {% endif %}
       <div class="fila total"><dt>{{ 'Te debe' if c.neto >= 0 else 'Le debes' }}</dt><span class="puntos"></span><dd>{{ c.neto|abs|euros }}</dd></div>
     </dl>
     {% if c.cambio_dif %}<p class="ayuda">Un cambio igualado se queda en 0. Si ya habéis arreglado la diferencia, marca los cambios como «saldado».</p>{% endif %}
+  </div>
+
+  <div class="tarjeta" id="saldar" style="margin-top:12px; scroll-margin-top:120px">
+    <h3>💵 Saldar</h3>
+    {% if c.neto %}
+    <form method="post" action="{{ url_for('persona_saldar', pid=p.id) }}">
+      {{ csrf() }}{% if todos %}<input type="hidden" name="todos" value="1">{% endif %}
+      <div class="dos-col">
+        <div class="campo"><label for="importe-saldar">{{ 'Te paga' if c.neto > 0 else 'Le pagas' }} (€)</label>
+          <input type="text" id="importe-saldar" name="importe" inputmode="decimal" value="{{ c.neto|abs|euros_input }}"></div>
+        <div class="campo"><label for="fecha-saldar">Fecha</label>
+          <input type="date" id="fecha-saldar" name="fecha" value="{{ hoy }}"></div>
+      </div>
+      <div class="campo"><input type="text" name="notas" maxlength="200" placeholder="Nota (opcional)" aria-label="Nota"></div>
+      <div class="botones">
+        <button class="btn" name="accion" value="pago">💶 Pago en metálico</button>
+        <button class="btn fantasma" name="accion" value="condonacion" data-confirmar-boton="¿{{ 'Le perdonas' if c.neto > 0 else 'Te perdona' }} lo que queda ({{ c.neto|abs|euros }})?">🤝 Condonar lo que queda</button>
+      </div>
+      <p class="ayuda">El pago puede ser parcial. Condonar perdona todo lo que queda{{ ' (de todos los sorteos)' if todos }}.</p>
+    </form>
+    {% else %}<p class="muted">En paz: no hay nada que saldar.</p>{% endif %}
+    {% if c.liquidaciones %}
+    <h4 style="margin-top:14px">Historial</h4>
+    <ul class="lista-pendientes">
+      {% for li in c.liquidaciones %}
+      <li><div class="fila-historial">
+        <span>{{ li.fecha|fecha }}</span>
+        <b>{{ '💶 Pago' if li.tipo == 'pago' else '🤝 Condonado' }}</b>
+        <span>{{ ('te pagó ' if li.tipo == 'pago' else 'le perdonaste ') if li.importe_cent > 0 else ('le pagaste ' if li.tipo == 'pago' else 'te perdonó ') }}{{ li.importe_cent|abs|euros }}</span>
+        {% if li.notas %}<span class="peq muted">{{ li.notas }}</span>{% endif %}
+        {% if li.sorteo_id is none %}<span class="peq muted">(todos los sorteos)</span>{% endif %}
+        {{ boton(url_for('liquidacion_deshacer', lid=li.id), '↩ Deshacer', 'btn fantasma peq', confirmar='¿Deshacer este apunte?', volver=request.full_path) }}
+      </div></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
   </div>
 
   {% if not todos %}
@@ -75,7 +114,7 @@
   <div class="tarjeta">
     <h3>🔗 Su enlace para confirmar</h3>
     <p class="peq">Con este enlace {{ p.nombre.split(' ')[0] }} ve sus números de {{ sorteo.nombre }} y confirma cada uno, sin contraseña. Solo ve lo suyo.</p>
-    <input type="text" readonly value="{{ enlace }}" onclick="this.select()" aria-label="Enlace personal">
+    <input type="text" readonly value="{{ enlace }}" data-seleccionar aria-label="Enlace personal">
     {% if not url_base %}<p class="ayuda">⚠ La app solo funciona en la red de casa: el enlace solo abre desde esa wifi (o con VPN). Pon <code>LOTERIA_URL_BASE</code> en el compose si la dirección de arriba no es la buena.</p>{% endif %}
     <form method="post" style="margin-top:8px">{{ csrf() }}
       <button class="btn fantasma peq" name="accion" value="enlace_nuevo" data-confirmar-boton="¿Crear un enlace nuevo? El que tiene ya no funcionará.">♻️ Cambiar enlace</button></form>

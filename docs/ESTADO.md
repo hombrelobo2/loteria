@@ -4,7 +4,7 @@ Lotería de Navidad de una persona, desde el móvil y en la red local: mis núme
 
 - **Repo:** https://github.com/hombrelobo2/loteria (GPL-3.0, «Code por Hombrelobo»)
 - **Origen:** infraestructura de Gestión Menú 1.1.1 (Docker, Portainer, entrypoint, copias, Telegram, deploy/); la app es nueva.
-- **Versión actual:** 1.1.0 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
+- **Versión actual:** 1.2.0 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
 
 ## Despliegue
 
@@ -41,6 +41,8 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 - **Tipos de participación (1.1.0):** `vendido` (deuda si no está pagado), `cambiado` (lo que doy cuenta a favor y lo que me dan en contra: un cambio igualado da 0; `pagado` = saldado) y `regalado` (sin deuda). Lo de antes de la 1.1.0 queda como vendido.
 - **Balance por persona:** neto = vendido sin pagar (me deben − debo) + diferencia de cambios sin saldar + premios por cobrar − premios por pagar. Sorteo activo o todos.
 - **Enlace personal:** `/p/<token>` (aleatorio, se puede cambiar) es lo único accesible sin contraseña; enseña solo lo de esa persona en el sorteo activo y guarda 👍/👎 con fecha. Cambiar importe o tipo borra la confirmación. La URL sale de `LOTERIA_URL_BASE`; al ser solo red local, el enlace solo abre desde casa o con VPN.
+- **Saldar (1.2.0):** `liquidaciones(persona, sorteo|NULL, tipo pago/condonacion, importe_cent con signo, fecha, notas)`. Positivo baja lo que me deben y negativo lo que debo. Se restan del neto. Con `sorteo_id` NULL (apuntado en «todos los sorteos») solo cuentan en esa vista. Deshacer = borrar el apunte.
+- **Acceso (1.2.0):** usuario y hash (werkzeug/scrypt) en `ajustes`, creados en `/configurar` con un código de un solo uso que sale en el registro (`/data/.codigo_inicial`). Nada de secretos en el compose. Las instalaciones antiguas pasan `LOTERIA_ADMIN_PASSWORD` o `/data/.admin_password` a la base de datos (usuario `admin`). 2FA TOTP propio (RFC 6238, ±30 s), QR con `segno`, 8 códigos de recuperación guardados con hash. Límite: 5 fallos por IP en 15 min (tabla `intentos`, vale con varios workers). `LOTERIA_PROXY=1` activa ProxyFix. CSP sin JS en línea.
 - **Migraciones:** `db.migrar()` añade columnas al arrancar (y tras importar una copia) sin tocar los datos.
 - **Telegram:** aviso al guardar premios nuevos o cambiados y copia nocturna (opcional).
 
@@ -48,5 +50,6 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 
 | Versión | Cambios |
 |---|---|
+| 1.2.0 | Pseudónimo en minúscula; saldar el balance con pago en metálico o condonación (con historial y deshacer); usuario y contraseña en la base de datos (fuera del compose) con 2FA TOTP, límite de intentos, cabeceras y guía de HTTPS |
 | 1.1.0 | Balance por persona (vendido / cambiado / regalado + premios), un solo WhatsApp por persona, enlace personal para confirmar cada participación, pseudónimo de cada número (p. ej. «12423 OFICINA»), chip «premio asociado» |
 | 1.0.0 | Primera versión: mis números con repartos y WhatsApp, me comparten con resguardo, premios bruto/neto, personas, varios sorteos, .zip/CSV, Telegram, Docker (8530) y systemd (8003) |

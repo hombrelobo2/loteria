@@ -122,7 +122,7 @@ section { margin: 28px 0 40px; }
 /* ---------- formulario ---------- */
 label { display: block; font-weight: 600; margin: 0 0 6px; }
 .campo { margin-bottom: 18px; }
-input[type=text], input[type=number], input[type=password], input[type=tel], input[type=datetime-local], textarea, select {
+input[type=text], input[type=number], input[type=password], input[type=tel], input[type=date], input[type=datetime-local], textarea, select {
   width: 100%; font: inherit; color: inherit; padding: 12px 14px; border-radius: 12px;
   border: 1.5px solid var(--linea); background: #fff; transition: border-color .15s, box-shadow .15s;
 }
@@ -459,5 +459,10 @@ form.en-linea { display: inline; }
 .opciones-cuenta[data-tipo] > label { min-width: 0; padding: 8px; gap: 6px; font-size: .9rem; flex-wrap: wrap; justify-content: center; text-align: center; }
 .opciones-cuenta[data-tipo] { gap: 6px; }
 /* Pseudónimo junto al número: mismo tamaño y letra que el número */
-.alias { text-transform: uppercase; overflow-wrap: anywhere; }
+.alias { text-transform: lowercase; overflow-wrap: anywhere; }
 .num-mini .alias { margin-right: .3em; }
+.qr { display: flex; justify-content: center; margin: 10px 0; }
+.qr svg { width: 220px; height: auto; border-radius: 10px; }
+.codigos-rec { font-size: 1.1rem; letter-spacing: .08em; background: #fff; padding: 10px 14px; border-radius: 10px; border: 1px dashed var(--linea); }
+.fila-historial { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 16px; }
+.fila-historial form { margin-left: auto; }

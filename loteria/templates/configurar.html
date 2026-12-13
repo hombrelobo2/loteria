@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Primera vez · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section style="max-width:460px; margin:40px auto">
+  <form method="post" class="tarjeta">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="centro" style="font-size:2.6rem">🎟️</div>
+    <h2 class="centro">Crea tu usuario</h2>
+    <p class="muted">Es la primera vez. El usuario y la contraseña se guardan cifrados en la base de datos, no en el compose.</p>
+    <div class="campo">
+      <label for="codigo">Código de configuración</label>
+      <input type="text" id="codigo" name="codigo" inputmode="numeric" maxlength="8" required autocomplete="off" class="input-numero">
+      <div class="ayuda">Sale en el registro del contenedor <code>loteria</code> (Portainer → Containers → loteria → Logs): «crea tu usuario con este código».</div>
+    </div>
+    <div class="campo"><label for="usuario">Usuario</label>
+      <input type="text" id="usuario" name="usuario" maxlength="40" required autocomplete="username" autocapitalize="none"></div>
+    <div class="campo"><label for="clave">Contraseña <span class="muted peq">(10 caracteres o más)</span></label>
+      <input type="password" id="clave" name="clave" minlength="10" required autocomplete="new-password"></div>
+    <div class="campo"><label for="clave2">Repite la contraseña</label>
+      <input type="password" id="clave2" name="clave2" minlength="10" required autocomplete="new-password"></div>
+    <button class="btn grande" type="submit">Crear y entrar</button>
+  </form>
+</section>
+{% endblock %}
