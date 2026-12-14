@@ -1035,6 +1035,64 @@ def create_app(test_config=None):
         lineas.append(f"\nMi parte en total: <b>{euros(r['premio_mio_cent'])}</b> ({euros(r['premio_mio_neto_cent'])} neto)")
         telegram.enviar_en_segundo_plano(a["telegram_token"], a["telegram_chats"], "\n".join(lineas))
 
+    # ---------------------------------------------------------------- 1.3.0 · comprobar el sorteo
+    FILTROS_COMPROBAR = {"pendientes": "Pendientes", "comprobados": "Comprobados", "premio": "Con premio", "todos": "Todos"}
+
+    @app.get("/comprobar")
+    def comprobar_sorteo():
+        s = sorteo()
+        lista = D.lista_comprobacion(s)
+        ver = request.args.get("ver", "pendientes")
+        ver = ver if ver in FILTROS_COMPROBAR else "pendientes"
+        cuantos = {"pendientes": sum(1 for n in lista if not n["comprobado_en"]),
+                   "comprobados": sum(1 for n in lista if n["comprobado_en"]),
+                   "premio": sum(1 for n in lista if n["premio_decimo_cent"]),
+                   "todos": len(lista)}
+        filtro = {"pendientes": lambda n: not n["comprobado_en"], "comprobados": lambda n: n["comprobado_en"],
+                  "premio": lambda n: n["premio_decimo_cent"], "todos": lambda n: True}[ver]
+        uno = bool(request.args.get("uno"))
+        pendientes = [n for n in lista if not n["comprobado_en"]]
+        return render_template("comprobar.html", lista=[n for n in lista if filtro(n)], ver=ver, cuantos=cuantos,
+                               filtros=FILTROS_COMPROBAR, uno=uno, actual=pendientes[0] if pendientes else None,
+                               total_premio=sum(n["premio_cent"] for n in lista),
+                               total_premio_neto=sum(n["premio_neto_cent"] for n in lista))
+
+    @app.post("/comprobar/<numero>")
+    def comprobar_numero(numero):
+        s = sorteo()
+        numero = numero_valido(numero)
+        if not numero or not any(n["numero"] == numero for n in D.numeros_jugados(s["id"])):
+            abort(404, "No juegas ese número en este sorteo.")
+        db = D.get_db()
+        accion = request.form.get("accion", "comprobar")
+        defecto = url_for("comprobar_sorteo")
+        if accion == "desmarcar":
+            D.marcar_comprobado(s["id"], numero, False)
+            db.commit()
+            flash(f"{numero} vuelve a pendientes.", "info")
+            return volver(defecto)
+        cent = 0 if accion == "sin_premio" else a_cent(request.form.get("premio"))
+        if cent is None:
+            flash(f"No se ha entendido el premio del {numero}. Escribe solo la cantidad por décimo, p. ej. 100.", "error")
+            return volver(defecto)
+        antes = D.premios(s["id"])
+        if cent:
+            db.execute("INSERT INTO premiados (sorteo_id, numero, premio_decimo_cent) VALUES (?, ?, ?) "
+                       "ON CONFLICT(sorteo_id, numero) DO UPDATE SET premio_decimo_cent=excluded.premio_decimo_cent",
+                       (s["id"], numero, cent))
+        else:
+            db.execute("DELETE FROM premiados WHERE sorteo_id=? AND numero=?", (s["id"], numero))
+        D.marcar_comprobado(s["id"], numero)
+        db.commit()
+        avisar_premios(s, antes)
+        flash(f"✅ {numero} comprobado: " + (f"🏆 {euros(cent)} por décimo." if cent else "sin premio."), "ok")
+        return volver(defecto)
+
+    # ---------------------------------------------------------------- 1.3.0 · resumen total del sorteo
+    @app.get("/total")
+    def total():
+        return render_template("total.html", t=D.resumen_total(sorteo()))
+
     # ---------------------------------------------------------------- ajustes
     @app.route("/ajustes", methods=["GET", "POST"])
     def ajustes():

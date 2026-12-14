@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titulo %}Resumen total · {{ aj.titulo }}{% endblock %}
+{% macro fila(texto, cent, signo='', clase='') %}<div class="fila {{ clase }}"><dt>{{ texto }}</dt><span class="puntos"></span><dd>{{ signo }}{{ cent|euros }}</dd></div>{% endmacro %}
+{% block contenido %}
+<section>
+  <div class="titulo-seccion"><h2>Resumen total</h2><span class="muted">{{ sorteo.nombre }}</span></div>
+  <div class="cifras">
+    <div class="cifra"><b>{{ t.gastado_cent|euros }}</b><span>gastado</span></div>
+    <a class="cifra" href="{{ url_for('premios') }}"><b class="{{ 'positivo' if t.premio_cent }}">{{ t.premio_cent|euros }}</b><span>premio (mi parte) · {{ t.premio_neto_cent|euros }} neto</span></a>
+    <a class="cifra" href="{{ url_for('personas') }}"><b class="{{ 'positivo' if not t.me_deben_cent }}">{{ t.me_deben_cent|euros }}</b><span>me deben ({{ t.n_me_deben }} persona{{ 's' if t.n_me_deben != 1 }})</span></a>
+    <a class="cifra" href="{{ url_for('personas') }}"><b class="{{ 'negativo' if t.debo_cent else 'positivo' }}">{{ t.debo_cent|euros }}</b><span>debo yo ({{ t.n_debo }} persona{{ 's' if t.n_debo != 1 }})</span></a>
+  </div>
+</section>
+
+<section>
+  <div class="balance tarjeta {{ 'me-debe' if t.beneficio_neto_cent > 0 else ('le-debo' if t.beneficio_neto_cent < 0 else 'en-paz') }}">
+    <span class="muted">Beneficio neto</span>
+    <b>{{ t.beneficio_neto_cent|euros(true) }}</b>
+    <span class="peq muted">premio neto {{ t.premio_neto_cent|euros }} − lo que me cuesta {{ t.coste_cent|euros }}{% if t.beneficio_cent != t.beneficio_neto_cent %} · antes de Hacienda {{ t.beneficio_cent|euros(true) }}{% endif %}</span>
+  </div>
+</section>
+
+<section>
+  <div class="tarjeta libro balance-detalle">
+    <h3>💸 Lo que me cuesta</h3>
+    <dl>
+      {{ fila('Comprado en mis números', t.comprado_cent) }}
+      {% if t.pago_otros_cent %}{{ fila('Lo que pago en lo que me comparten', t.pago_otros_cent, '+') }}{% endif %}
+      {{ fila('Gastado', t.gastado_cent, '', 'total') }}
+      {% if t.vendo_cent %}{{ fila('Vendido a otros (lo recupero)', t.vendo_cent, '−') }}{% endif %}
+      {% if t.cambio_dif_cent %}{{ fila('Diferencia de cambios', -t.cambio_dif_cent, '' if t.cambio_dif_cent > 0 else '+') }}{% endif %}
+      {% if t.condonado_cent %}{{ fila('Perdonado (condonaciones)', t.condonado_cent, '+' if t.condonado_cent > 0 else '') }}{% endif %}
+      {{ fila('Me cuesta', t.coste_cent, '', 'total') }}
+    </dl>
+    <p class="ayuda">Lo que habré puesto de mi bolsillo cuando todo el mundo haya pagado.
+      Juego {{ t.juego_cent|euros }}{% if t.regalo_doy_cent %}; he regalado {{ t.regalo_doy_cent|euros }}{% endif %}{% if t.regalo_recibo_cent %}; me han regalado {{ t.regalo_recibo_cent|euros }}{% endif %}.</p>
+  </div>
+</section>
+
+<section>
+  <div class="tarjeta libro balance-detalle">
+    <h3>🏆 Premio</h3>
+    <dl>
+      {{ fila('Premio de todo lo que llevo', t.premio_llevo_cent) }}
+      {% if t.premio_otros_cent %}{{ fila('Parte de los demás', t.premio_otros_cent, '−') }}{% endif %}
+      {{ fila('Mi parte (bruto)', t.premio_cent, '', 'total') }}
+      {% if t.premio_neto_cent != t.premio_cent %}{{ fila('Retención de Hacienda', t.premio_cent - t.premio_neto_cent, '−') }}{% endif %}
+      {{ fila('Mi parte (neto)', t.premio_neto_cent, '', 'total') }}
+    </dl>
+    <p class="ayuda">{{ t.n_comprobados }} de {{ t.n_numeros }} número{{ 's' if t.n_numeros != 1 }} comprobado{{ 's' if t.n_numeros != 1 }} · {{ t.n_premiados }} con premio.
+      <a href="{{ url_for('comprobar_sorteo') }}">Comprobar el sorteo</a></p>
+  </div>
+</section>
+
+<section>
+  <div class="tarjeta libro balance-detalle">
+    <h3>👥 Cuentas pendientes con las personas</h3>
+    <dl>
+      {% if t.p_me_debe %}{{ fila('Participaciones que me deben', t.p_me_debe, '+') }}{% endif %}
+      {% if t.p_le_debo %}{{ fila('Participaciones que debo', t.p_le_debo, '−') }}{% endif %}
+      {% if t.cambio_pend_cent %}{{ fila('Cambios sin saldar', t.cambio_pend_cent, '+' if t.cambio_pend_cent > 0 else '') }}{% endif %}
+      {% if t.p_premio_me_debe %}{{ fila('Premios que me deben', t.p_premio_me_debe, '+') }}{% endif %}
+      {% if t.p_premio_le_debo %}{{ fila('Premios que debo pagar', t.p_premio_le_debo, '−') }}{% endif %}
+      {% if t.p_liquidado %}{{ fila('Pagos y condonaciones apuntados', -t.p_liquidado, '' if t.p_liquidado > 0 else '+') }}{% endif %}
+      {{ fila('Me deben', t.me_deben_cent, '', 'total') }}
+      {{ fila('Debo', t.debo_cent, '−') }}
+      {{ fila('Saldo con todos', t.p_neto, '+' if t.p_neto > 0 else '', 'total') }}
+    </dl>
+    <p class="ayuda">Las mismas cuentas que el <a href="{{ url_for('personas') }}">balance por persona</a> de {{ sorteo.nombre }}:
+      «me deben» y «debo» suman a cada persona por separado, así que no se compensan entre personas distintas.</p>
+  </div>
+</section>
+{% endblock %}

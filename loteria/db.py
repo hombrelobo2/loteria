@@ -112,6 +112,14 @@ CREATE TABLE IF NOT EXISTS premiados (
     premio_decimo_cent INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (sorteo_id, numero)
 );
+
+-- 1.3.0 · Números ya comprobados en la lista del sorteo (cuándo); el premio sigue en «premiados»
+CREATE TABLE IF NOT EXISTS comprobados (
+    sorteo_id INTEGER NOT NULL REFERENCES sorteos(id) ON DELETE CASCADE,
+    numero TEXT NOT NULL,
+    comprobado_en TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    PRIMARY KEY (sorteo_id, numero)
+);
 """
 
 # Cómo se comparte una participación. Solo «vendido» genera deuda por sí solo; un cambio se compensa
@@ -455,3 +463,112 @@ def balance_personas(lista_sorteos, todos=False):
         x["bruto"] = x["dinero"] + x["premios"]
         x["neto"] = x["bruto"] - x["liquidado"]
     return c
+
+
+# ---------------------------------------------------------------- 1.3.0 · comprobación y resumen total
+
+def comprobados(sorteo_id):
+    """{numero: comprobado_en} de los números ya comprobados en el sorteo."""
+    return {r["numero"]: r["comprobado_en"] for r in get_db().execute(
+        "SELECT numero, comprobado_en FROM comprobados WHERE sorteo_id=?", (sorteo_id,))}
+
+
+def marcar_comprobado(sorteo_id, numero, si=True):
+    db = get_db()
+    if si:
+        db.execute("INSERT INTO comprobados (sorteo_id, numero) VALUES (?, ?) "
+                   "ON CONFLICT(sorteo_id, numero) DO UPDATE SET comprobado_en=datetime('now','localtime')",
+                   (sorteo_id, numero))
+    else:
+        db.execute("DELETE FROM comprobados WHERE sorteo_id=? AND numero=?", (sorteo_id, numero))
+
+
+def lista_comprobacion(sorteo):
+    """Cada número que juego (mío y/o compartido), una vez, con su estado de comprobación y las cuentas del premio.
+
+    premio_cent / premio_neto_cent: mi parte (lo mío de mis números menos lo repartido, más lo que me comparten).
+    premio_llevo_cent: premio de todo lo que llevo en ese número (incluye lo que es de otros)."""
+    hechos = comprobados(sorteo["id"])
+    nums = {}
+
+    def de(x):
+        return nums.setdefault(x["numero"], {
+            "numero": x["numero"], "alias": "", "mios": [], "compartidos": [], "importe_cent": 0, "mio_cent": 0,
+            "premio_decimo_cent": x["premio_decimo_cent"], "premio_cent": 0, "premio_neto_cent": 0,
+            "premio_llevo_cent": 0, "premio_otros_cent": 0})
+
+    for b in billetes(sorteo):
+        n = de(b)
+        n["mios"].append(b)
+        n["alias"] = n["alias"] or b["alias"]
+        n["importe_cent"] += b["importe_cent"]
+        n["mio_cent"] += b["mio_cent"]
+        n["premio_cent"] += b["premio_mio_cent"]
+        n["premio_neto_cent"] += b["premio_mio_neto_cent"]
+        n["premio_llevo_cent"] += b["premio_cent"]
+        n["premio_otros_cent"] += b["premio_repartir_cent"]
+    for c in compartidos(sorteo):
+        n = de(c)
+        n["compartidos"].append(c)
+        n["alias"] = n["alias"] or c["alias"]
+        n["importe_cent"] += c["importe_cent"]
+        n["mio_cent"] += c["importe_cent"]
+        n["premio_cent"] += c["premio_cent"]
+        n["premio_neto_cent"] += c["premio_neto_cent"]
+        n["premio_llevo_cent"] += c["premio_cent"]
+    res = []
+    for numero in sorted(nums):
+        n = nums[numero]
+        n["comprobado_en"] = hechos.get(numero)
+        res.append(n)
+    return res
+
+
+def resumen_total(sorteo):
+    """Todo el sorteo en una cuenta: lo gastado, lo que cuesta de verdad, lo pendiente con las personas
+    (igual que el balance por persona), el premio y el beneficio neto. Importes en céntimos."""
+    bs, cs = billetes(sorteo), compartidos(sorteo)
+    reps = [x for b in bs for x in b["repartos"]]
+    r = resumen(sorteo)
+
+    def suma(filas, tipo):
+        return sum(x["importe_cent"] for x in filas if x["tipo"] == tipo)
+
+    t = {
+        "comprado_cent": r["comprado_cent"],
+        "pago_otros_cent": suma(cs, "vendido"),
+        "vendo_cent": suma(reps, "vendido"),
+        "cambio_doy_cent": suma(reps, "cambiado"),
+        "cambio_recibo_cent": suma(cs, "cambiado"),
+        "regalo_doy_cent": suma(reps, "regalado"),
+        "regalo_recibo_cent": suma(cs, "regalado"),
+        "juego_cent": r["juego_total_cent"],
+        "premio_cent": r["premio_mio_cent"],
+        "premio_neto_cent": r["premio_mio_neto_cent"],
+        "premio_llevo_cent": sum(b["premio_cent"] for b in bs) + sum(c["premio_cent"] for c in cs),
+        "premio_otros_cent": sum(b["premio_repartir_cent"] for b in bs),
+    }
+    t["gastado_cent"] = t["comprado_cent"] + t["pago_otros_cent"]
+    t["cambio_dif_cent"] = t["cambio_doy_cent"] - t["cambio_recibo_cent"]
+    # Condonar es dinero que no vuelve (o que me ahorro): cambia lo que me cuesta. Un pago en metálico no.
+    t["condonado_cent"] = sum(li["importe_cent"] for li in liquidaciones(None, [sorteo]) if li["tipo"] == "condonacion")
+    # Lo que me cuesta jugar cuando todo el mundo haya pagado: lo gastado menos lo que vendo y la diferencia de cambios
+    t["coste_cent"] = t["gastado_cent"] - t["vendo_cent"] - t["cambio_dif_cent"] + t["condonado_cent"]
+    t["beneficio_cent"] = t["premio_cent"] - t["coste_cent"]
+    t["beneficio_neto_cent"] = t["premio_neto_cent"] - t["coste_cent"]
+
+    # Cuentas pendientes con las personas: las mismas cifras que el balance por persona
+    cuentas = balance_personas([sorteo]).values()
+    for k in ("me_debe", "le_debo", "cambio_dif", "premio_me_debe", "premio_le_debo", "liquidado", "neto"):
+        t["p_" + k] = sum(x[k] for x in cuentas)
+    t["cambio_pend_cent"] = t.pop("p_cambio_dif")
+    t["me_deben_cent"] = sum(x["neto"] for x in cuentas if x["neto"] > 0)
+    t["debo_cent"] = -sum(x["neto"] for x in cuentas if x["neto"] < 0)
+    t["n_me_deben"] = sum(1 for x in cuentas if x["neto"] > 0)
+    t["n_debo"] = sum(1 for x in cuentas if x["neto"] < 0)
+
+    lista = lista_comprobacion(sorteo)
+    t["n_numeros"] = len(lista)
+    t["n_comprobados"] = sum(1 for n in lista if n["comprobado_en"])
+    t["n_premiados"] = sum(1 for n in lista if n["premio_decimo_cent"])
+    return t

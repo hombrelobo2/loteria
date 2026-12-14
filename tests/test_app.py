@@ -237,6 +237,7 @@ def test_migracion_sin_perder_datos():
     viejo = re.sub(r"    confirmado INTEGER,.*\n    confirmado_en TEXT,\n", "", viejo)
     viejo = viejo.replace("    notas TEXT NOT NULL DEFAULT '',\n    token TEXT", "    notas TEXT NOT NULL DEFAULT ''")
     viejo = re.sub(r"    alias TEXT NOT NULL DEFAULT '',.*\n", "", viejo)
+    viejo = viejo.split("-- 1.3.0")[0]           # sin la tabla de comprobados
     con = sqlite3.connect(os.path.join(tmp, D.ARCHIVO_BD))
     con.executescript(viejo)
     con.executescript("INSERT INTO sorteos (nombre, fecha) VALUES ('Navidad 2026', '2026-12-22');"
@@ -254,6 +255,8 @@ def test_migracion_sin_perder_datos():
     assert "alias" not in viejo
     assert r["tipo"] == "vendido" and r["importe_cent"] == 500 and r["confirmado"] is None
     assert b["neto"] == 200
+    with app.app_context():      # 1.3.0: la tabla de comprobados se crea sola
+        assert D.comprobados(1) == {}
 
 
 def _entrar(c, usuario="admin", clave="s"):
@@ -372,6 +375,71 @@ def test_saldar_y_pseudonimo_minuscula():
     assert "Te debe 6 €" in r.text
 
 
+def test_comprobar_y_resumen_total():
+    """Lista de comprobación (premio a mano, filtros, uno a uno) y resumen total coherente con el balance."""
+    tmp = tempfile.mkdtemp()
+    app = create_app({"DATA_DIR": tmp, "PASSWORD": "s", "SECRET_KEY": "x", "TESTING": True})
+    from loteria import telegram as tg
+    tg.enviar_en_segundo_plano = lambda *a: None
+    c = app.test_client()
+    _entrar(c)
+    tok = _csrf(c.get("/ajustes").text)
+    # Mío: 00007 (40 €), vendo 10 € a Ana (sin pagar) y regalo 5 € a Eva. Me comparten: 00008, 5 € de Luis (lo debo)
+    r = c.post("/mios/nuevo", data={"_csrf": tok, "numero": "7", "importe": "40", "alias": "Bar"})
+    bid = int(r.headers["Location"].rstrip("/").split("/")[-1])
+    c.post(f"/mios/{bid}/repartir", data={"_csrf": tok, "persona": "Ana", "importe": "10"})
+    c.post(f"/mios/{bid}/repartir", data={"_csrf": tok, "persona": "Eva", "importe": "5", "tipo": "regalado"})
+    c.post("/conmigo/nuevo", data={"_csrf": tok, "numero": "8", "importe": "5", "persona": "Luis"})
+    c.post("/conmigo/nuevo", data={"_csrf": tok, "numero": "9", "importe": "20", "persona": "Luis"})
+
+    r = c.get("/comprobar")
+    assert r.status_code == 200 and "0 de 3 números comprobados" in r.text
+    assert "00007" in r.text and "00008" in r.text and "Pendientes (3)" in r.text
+    # Uno a uno: enseña el primero pendiente y al guardar pasa al siguiente
+    r = c.get("/comprobar?uno=1")
+    assert "00007" in r.text and "00008" not in r.text
+    r = c.post("/comprobar/00007", data={"_csrf": tok, "accion": "comprobar", "premio": "100",
+                                         "volver": "/comprobar?uno=1"}, follow_redirects=True)
+    assert "00007 comprobado" in r.text and "00008" in r.text
+    # 40 € de 00007 a 100 €/décimo = 200 €; para otros 75 € (Ana 50, Eva 25); mío 125 €
+    with app.app_context():
+        assert D.premios(D.sorteo_activo()["id"]) == {"00007": 10000}
+    r = c.post("/comprobar/8", data={"_csrf": tok, "accion": "sin_premio", "premio": "999"}, follow_redirects=True)
+    assert "sin premio" in r.text
+    assert c.post("/comprobar/9", data={"_csrf": tok, "premio": "abc"}, follow_redirects=True).text.count("No se ha entendido") == 1
+    assert c.post("/comprobar/12345", data={"_csrf": tok}).status_code == 404
+    r = c.get("/comprobar?ver=comprobados")
+    assert "Comprobados (2)" in r.text and "Con premio (1)" in r.text and "00009" not in r.text
+    r = c.get("/comprobar?ver=premio")
+    assert "00007" in r.text and "00008" not in r.text and "me tocan 125 €" in r.text and "para otros 75 €" in r.text
+    # Desmarcar conserva el premio
+    c.post("/comprobar/00007", data={"_csrf": tok, "accion": "desmarcar"})
+    assert "Pendientes (2)" in c.get("/comprobar").text
+    with app.app_context():
+        assert D.premios(D.sorteo_activo()["id"]) == {"00007": 10000}
+    c.post("/comprobar/00007", data={"_csrf": tok, "premio": "100"})
+    c.post("/comprobar/00009", data={"_csrf": tok, "accion": "sin_premio"})
+    assert "Todos comprobados" in c.get("/comprobar?uno=1").text
+
+    # Resumen total
+    with app.app_context():
+        t = D.resumen_total(D.sorteo_activo())
+        cuentas = D.balance_personas([D.sorteo_activo()])
+    assert t["gastado_cent"] == 6500                     # 40 comprados + 5 + 20 que pago a Luis
+    assert t["vendo_cent"] == 1000 and t["regalo_doy_cent"] == 500
+    assert t["coste_cent"] == 5500                       # 65 − 10 que me paga Ana
+    assert t["premio_cent"] == 12500 and t["premio_neto_cent"] == 12500
+    assert t["beneficio_neto_cent"] == 7000
+    # Mismas cifras que el balance por persona: Ana me debe 10 + nada de premio cobrado (le debo 50 de premio)
+    assert t["me_deben_cent"] == sum(x["neto"] for x in cuentas.values() if x["neto"] > 0)
+    assert t["debo_cent"] == -sum(x["neto"] for x in cuentas.values() if x["neto"] < 0)
+    assert t["me_deben_cent"] - t["debo_cent"] == t["p_neto"]
+    assert t["debo_cent"] == 4000 + 2500 + 2500        # Ana: 50 − 10; Eva: 25; Luis: 25
+    r = c.get("/total")
+    assert r.status_code == 200 and "Beneficio neto" in r.text and "+70 €" in r.text and "65 €" in r.text
+    assert "Resumen total" in c.get("/").text and "Comprobar el sorteo" in c.get("/").text
+
+
 if __name__ == "__main__":
     test_utilidades()
     test_flujo_completo()
@@ -380,4 +448,5 @@ if __name__ == "__main__":
     test_totp_compatible()
     test_primera_vez_2fa_y_limite()
     test_saldar_y_pseudonimo_minuscula()
+    test_comprobar_y_resumen_total()
     print("✅ Todo bien")

@@ -1,0 +1,32 @@
+{# Una tarjeta de la lista de comprobación: el número, de quién es y el premio que pongo a mano #}
+{% from "_macros.html" import csrf %}
+{% macro tarjeta_numero(n, volver_a, grande=False) %}
+<li class="comprobar-item{{ ' con-premio' if n.premio_decimo_cent }}{{ ' hecho' if n.comprobado_en }}{{ ' grande' if grande }}" id="n-{{ n.numero }}">
+  <div class="comprobar-cabeza">
+    <div>
+      <span class="{{ 'numero' if grande else 'numero-medio' }}">{{ n.numero }}{{ alias(n) }}</span>
+      <div class="peq muted">
+        {% for b in n.mios %}<a href="{{ url_for('mio', bid=b.id) }}">🎟️ Mío {{ b.importe_cent|euros }}</a>{% if b.repartos %} (yo {{ b.mio_cent|euros }}){% endif %}{{ ' · ' if not loop.last or n.compartidos }}{% endfor %}
+        {% for c in n.compartidos %}<a href="{{ url_for('conmigo_ficha', cid=c.id) }}">🤝 {{ c.nombre }} {{ c.importe_cent|euros }}</a>{{ ' · ' if not loop.last }}{% endfor %}
+      </div>
+    </div>
+    {% if n.comprobado_en %}<span class="estado confirmado">✓ Comprobado</span>{% else %}<span class="estado pendiente">Pendiente</span>{% endif %}
+  </div>
+  {% if n.premio_decimo_cent %}
+  <div class="peq positivo"><b>🏆 {{ n.premio_decimo_cent|euros }} por décimo · me tocan {{ n.premio_cent|euros }}</b>{% if n.premio_neto_cent != n.premio_cent %} ({{ n.premio_neto_cent|euros }} neto){% endif %}
+    {% if n.premio_otros_cent %}<span class="muted"> · para otros {{ n.premio_otros_cent|euros }}</span>{% endif %}</div>
+  {% elif n.comprobado_en %}<div class="peq muted">Sin premio</div>{% endif %}
+  <form method="post" action="{{ url_for('comprobar_numero', numero=n.numero) }}" class="form-comprobar">
+    {{ csrf() }}<input type="hidden" name="volver" value="{{ volver_a }}">
+    <label class="premio-input"><span class="oculto-accesible">Premio por décimo del {{ n.numero }}</span>
+      <input type="text" name="premio" inputmode="decimal" value="{{ n.premio_decimo_cent|euros_input }}" placeholder="0">
+      <span>€/décimo</span></label>
+    <button class="btn peq" name="accion" value="comprobar">✓ {{ 'Guardar' if n.comprobado_en else 'Comprobado' }}</button>
+    {% if not n.comprobado_en %}<button class="btn sec peq" name="accion" value="sin_premio">Sin premio</button>{% endif %}
+  </form>
+  {% if n.comprobado_en %}<div class="peq muted">Comprobado el {{ n.comprobado_en|fecha }}
+    <form method="post" action="{{ url_for('comprobar_numero', numero=n.numero) }}" class="en-linea">
+      {{ csrf() }}<input type="hidden" name="volver" value="{{ volver_a }}">
+      <button class="enlace-boton" name="accion" value="desmarcar">↩ Volver a pendiente</button></form></div>{% endif %}
+</li>
+{% endmacro %}
