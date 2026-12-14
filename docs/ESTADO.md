@@ -4,7 +4,7 @@ Lotería de Navidad de una persona, desde el móvil y en la red local: mis núme
 
 - **Repo:** https://github.com/hombrelobo2/loteria (GPL-3.0, «Code por Hombrelobo»)
 - **Origen:** infraestructura de Gestión Menú 1.1.1 (Docker, Portainer, entrypoint, copias, Telegram, deploy/); la app es nueva.
-- **Versión actual:** 1.2.1 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
+- **Versión actual:** 1.3.0 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
 
 ## Despliegue
 
@@ -20,7 +20,7 @@ loteria/db.py         esquema, sorteo activo, agenda, cuentas (billetes(), compa
 loteria/copias.py     .zip con la BD y resguardos/ (exportar/importar), copia previa, huella
 loteria/telegram.py, nocturna.py, programador.py    como en las hermanas
 loteria/templates/    base, _macros, login, error, inicio, mios/{lista, ficha, formulario}, conmigo/{lista, ficha, formulario},
-                      personas, persona, premios, ajustes
+                      personas, persona, premios, ajustes, comprobar + _comprobar (1.3.0), total (1.3.0)
 loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.js
 ```
 
@@ -30,6 +30,7 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 - `billetes(sorteo, numero, alias, origen, importe_cent, foto, premio_extra, premio_extra_estado, notas)` + `repartos(billete, persona, importe_cent, tipo, pagado, premio_pagado, enviado, confirmado, confirmado_en, notas)`.
 - `compartidos(sorteo, numero, alias, persona, origen, importe_cent, tipo, pagado, confirmado, confirmado_en, foto, premio_extra, premio_extra_estado, cobrado, notas)`.
 - `premiados(sorteo, numero, premio_decimo_cent)`.
+- `comprobados(sorteo, numero, comprobado_en)` (1.3.0): números ya mirados en la lista oficial.
 
 ## Decisiones
 - **Premio a mano** por décimo y número; la parte de cada línea = premio por décimo × importe ÷ precio del décimo, redondeada al céntimo. Se muestra bruto y neto (exentos 40.000 € por décimo, 20 % del resto).
@@ -43,6 +44,8 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 - **Enlace personal:** `/p/<token>` (aleatorio, se puede cambiar) es lo único accesible sin contraseña; enseña solo lo de esa persona en el sorteo activo y guarda 👍/👎 con fecha. Cambiar importe o tipo borra la confirmación. La URL sale de `LOTERIA_URL_BASE`; al ser solo red local, el enlace solo abre desde casa o con VPN.
 - **Saldar (1.2.0):** `liquidaciones(persona, sorteo|NULL, tipo pago/condonacion, importe_cent con signo, fecha, notas)`. Positivo baja lo que me deben y negativo lo que debo. Se restan del neto. Con `sorteo_id` NULL (apuntado en «todos los sorteos») solo cuentan en esa vista. Deshacer = borrar el apunte.
 - **Acceso (1.2.0):** usuario y hash (werkzeug/scrypt) en `ajustes`, creados en `/configurar` con un código de un solo uso que sale en el registro (`/data/.codigo_inicial`). Nada de secretos en el compose. Las instalaciones antiguas pasan `LOTERIA_ADMIN_PASSWORD` o `/data/.admin_password` a la base de datos (usuario `admin`). 2FA TOTP propio (RFC 6238, ±30 s), QR con `segno`, 8 códigos de recuperación guardados con hash. Límite: 5 fallos por IP en 15 min (tabla `intentos`, vale con varios workers). `LOTERIA_PROXY=1` activa ProxyFix. CSP sin JS en línea.
+- **Comprobar el sorteo (1.3.0):** `/comprobar` lista una vez cada número que juego (mío y/o compartido) con filtros pendientes / comprobados / con premio / todos y un modo «uno a uno» que salta al siguiente pendiente. Se pone a mano el premio por décimo (el mismo dato que en Premios, con aviso de Telegram) o «Sin premio»; marca `comprobados`. Volver a pendiente conserva el premio. Nada automático.
+- **Resumen total (1.3.0):** `/total`. Gastado = comprado + lo que pago en lo que me comparten (vendido). Me cuesta = gastado − lo vendido − diferencia de cambios + condonaciones (lo que pongo cuando todos hayan pagado; = lo que juego + regalos dados − recibidos). Premio = mi parte bruto/neto. Beneficio neto = premio neto − me cuesta. «Me deben» / «Debo» salen de `balance_personas()` y coinciden con Personas.
 - **Migraciones:** `db.migrar()` añade columnas al arrancar (y tras importar una copia) sin tocar los datos.
 - **Telegram:** aviso al guardar premios nuevos o cambiados y copia nocturna (opcional).
 
@@ -50,6 +53,7 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 
 | Versión | Cambios |
 |---|---|
+| 1.3.0 | Lista para comprobar el sorteo número a número (filtros y modo uno a uno, premio a mano) y resumen total: gastado, lo que me cuesta, me deben / debo (igual que el balance por persona), premio bruto/neto y beneficio neto |
 | 1.2.1 | QR del 2FA: el SVG ya se escala entero (antes el CSS lo recortaba y las apps decían «no válido»), negro sobre blanco con borde de 4 módulos, emisor «Loteria» sin tilde y clave en grupos de 4 para meterla a mano |
 | 1.2.0 | Pseudónimo en minúscula; saldar el balance con pago en metálico o condonación (con historial y deshacer); usuario y contraseña en la base de datos (fuera del compose) con 2FA TOTP, límite de intentos, cabeceras y guía de HTTPS |
 | 1.1.0 | Balance por persona (vendido / cambiado / regalado + premios), un solo WhatsApp por persona, enlace personal para confirmar cada participación, pseudónimo de cada número (p. ej. «12423 OFICINA»), chip «premio asociado» |

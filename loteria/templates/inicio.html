@@ -45,6 +45,15 @@
   </div>
 </section>
 
+{% if r.n_billetes or r.n_compartidos %}
+<section>
+  <div class="botones botones-anchos">
+    <a class="btn" href="{{ url_for('comprobar_sorteo') }}">✅ Comprobar el sorteo</a>
+    <a class="btn sec" href="{{ url_for('total') }}">📊 Resumen total</a>
+  </div>
+</section>
+{% endif %}
+
 <section>
   <div class="tarjeta libro">
     <h3>Cuentas de {{ sorteo.nombre }}</h3>

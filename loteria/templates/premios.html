@@ -7,6 +7,10 @@
   <p class="muted">Pon lo que da <b>cada décimo</b> ({{ sorteo.precio_decimo_cent|euros }}) en los números que han salido. La app calcula lo que
     corresponde a cada uno según lo que juega. Deja en blanco los que no tienen premio.</p>
   {% if numeros %}
+  <div class="botones" style="margin-bottom:12px">
+    <a class="btn sec peq" href="{{ url_for('comprobar_sorteo') }}">✅ Comprobar uno a uno</a>
+    <a class="btn sec peq" href="{{ url_for('total') }}">📊 Resumen total</a>
+  </div>
   <form method="post">
     {{ csrf() }}
     <ul class="lista-premios">

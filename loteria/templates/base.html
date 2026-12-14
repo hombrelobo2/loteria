@@ -20,11 +20,11 @@
       <a class="secundario" href="{{ url_for('salir') }}">Salir</a>
     </div>
     <div class="contenedor pestanas-admin pestanas-6">
-      <a href="{{ url_for('inicio') }}" class="{{ 'activo' if ep == 'inicio' }}"><span>🏠</span>Resumen</a>
+      <a href="{{ url_for('inicio') }}" class="{{ 'activo' if ep in ('inicio', 'total') }}"><span>🏠</span>Resumen</a>
       <a href="{{ url_for('mios') }}" class="{{ 'activo' if ep.startswith('mio') }}"><span>🎟️</span>Mis números</a>
       <a href="{{ url_for('conmigo') }}" class="{{ 'activo' if ep.startswith('conmigo') }}"><span>🤝</span>Me comparten</a>
       <a href="{{ url_for('personas') }}" class="{{ 'activo' if ep.startswith('persona') }}"><span>👥</span>Personas</a>
-      <a href="{{ url_for('premios') }}" class="{{ 'activo' if ep == 'premios' }}"><span>🏆</span>Premios</a>
+      <a href="{{ url_for('premios') }}" class="{{ 'activo' if ep == 'premios' or ep.startswith('comprobar') }}"><span>🏆</span>Premios</a>
       <a href="{{ url_for('ajustes') }}" class="{{ 'activo' if ep == 'ajustes' }}"><span>⚙️</span>Ajustes</a>
     </div>
   </nav>

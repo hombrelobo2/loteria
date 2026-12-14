@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_comprobar.html" import tarjeta_numero with context %}
+{% block titulo %}Comprobar · {{ aj.titulo }}{% endblock %}
+{% block contenido %}
+<section>
+  <div class="titulo-seccion"><h2>Comprobar el sorteo</h2>
+    {% if total_premio %}<span class="estado confirmado">Mi parte: {{ total_premio|euros }} · neto {{ total_premio_neto|euros }}</span>{% endif %}</div>
+  {% set hechos = cuantos.comprobados %}{% set todos_n = cuantos.todos %}
+  {% if todos_n %}
+  <div class="barra-progreso" role="progressbar" aria-valuemin="0" aria-valuemax="{{ todos_n }}" aria-valuenow="{{ hechos }}">
+    <span style="width: {{ (100 * hechos / todos_n)|round|int }}%"></span></div>
+  <p class="peq muted" style="margin-top:0">{{ hechos }} de {{ todos_n }} número{{ 's' if todos_n != 1 }} comprobado{{ 's' if todos_n != 1 }}
+    · {{ cuantos.premio }} con premio. Mira cada número en la lista oficial y apunta <b>lo que da cada décimo</b>
+    ({{ sorteo.precio_decimo_cent|euros }}): la app calcula tu parte, lo de los demás, el bruto y el neto.</p>
+  {% endif %}
+
+  {% if uno %}
+    <div class="botones" style="margin-bottom:12px"><a class="btn sec peq" href="{{ url_for('comprobar_sorteo') }}">☰ Ver la lista</a></div>
+    {% if actual %}
+    <ul class="lista-comprobar">{{ tarjeta_numero(actual, url_for('comprobar_sorteo', uno=1), grande=True) }}</ul>
+    <p class="ayuda">Al guardar pasa solo al siguiente número pendiente. «Sin premio» lo marca como comprobado sin premio.</p>
+    {% else %}
+    <div class="tarjeta centro"><h3>🎉 ¡Todos comprobados!</h3>
+      <div class="botones" style="justify-content:center"><a class="btn" href="{{ url_for('comprobar_sorteo', ver='premio') }}">🏆 Ver los que tienen premio</a>
+        <a class="btn sec" href="{{ url_for('total') }}">📊 Resumen total</a></div></div>
+    {% endif %}
+  {% else %}
+    <nav class="pestanas">
+      {% for k, t in filtros.items() %}<a href="{{ url_for('comprobar_sorteo', ver=k) }}" class="{{ 'activo' if ver == k }}">{{ t }} ({{ cuantos[k] }})</a>{% endfor %}
+    </nav>
+    {% if cuantos.pendientes %}<div class="botones" style="margin-bottom:12px"><a class="btn" href="{{ url_for('comprobar_sorteo', uno=1) }}">▶ Comprobar uno a uno</a></div>{% endif %}
+    <ul class="lista-comprobar">
+      {% for n in lista %}{{ tarjeta_numero(n, url_for('comprobar_sorteo', ver=ver) ~ '#n-' ~ n.numero) }}
+      {% else %}
+      <li class="vacio">{% if not cuantos.todos %}Todavía no juegas ningún número en {{ sorteo.nombre }}.
+        {% elif ver == 'pendientes' %}🎉 No queda ningún número por comprobar.
+        {% elif ver == 'premio' %}Ningún número tiene premio (todavía).
+        {% else %}Aún no has comprobado ningún número.{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  <p class="ayuda">Los premios siempre se meten a mano, aquí o en <a href="{{ url_for('premios') }}">Premios</a> (es el mismo dato).
+    Con Telegram configurado, al poner un premio te llega el aviso.</p>
+</section>
+{% endblock %}
