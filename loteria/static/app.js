@@ -63,13 +63,23 @@
     i.addEventListener('focus', function () { i.select(); });
   });
 
-  // Buscar en las listas de números
+  // Buscar en las listas de números (sin tildes ni mayúsculas; varias palabras = todas deben estar)
+  function plano(t) { return (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
   document.querySelectorAll('[data-buscar]').forEach(function (inp) {
     var filas = document.querySelectorAll(inp.dataset.buscar);
-    inp.addEventListener('input', function () {
-      var q = inp.value.trim().toLowerCase();
-      filas.forEach(function (li) { li.hidden = q && (li.dataset.texto || '').toLowerCase().indexOf(q) < 0; });
-    });
+    var nada = inp.dataset.sinResultados && document.getElementById(inp.dataset.sinResultados);
+    function filtrar() {
+      var palabras = plano(inp.value).split(/\s+/).filter(Boolean), vistas = 0;
+      filas.forEach(function (li) {
+        var texto = plano(li.dataset.texto);
+        var ver = palabras.every(function (p) { return texto.indexOf(p) >= 0; });
+        li.hidden = !ver;
+        if (ver) vistas++;
+      });
+      if (nada) nada.hidden = vistas > 0;
+    }
+    inp.addEventListener('input', filtrar);
+    filtrar();  // por si el navegador recuerda lo escrito al volver atrás
   });
 
   // WhatsApp: se abre en otra pestaña; al volver, la página se recarga para ver «enviado»
