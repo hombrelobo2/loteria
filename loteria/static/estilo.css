@@ -383,9 +383,12 @@ a.cifra { text-decoration: none; color: inherit; }
 .num-mini { display: inline-block; min-width: 4.6em; color: var(--vino); }
 .input-numero { font-size: 1.6rem !important; text-align: center; }
 
+/* Lo oculto se oculta siempre, aunque una regla le ponga display (el buscador usa hidden) */
+[hidden] { display: none !important; }
 .buscador { width: 100%; font: inherit; padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--linea); background: #fff; margin-bottom: 12px; }
 .lista-numeros { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .lista-numeros > li { background: var(--papel); border: 1px solid var(--linea); border-radius: var(--radio); box-shadow: var(--sombra); overflow: hidden; }
+.sin-resultados { text-align: center; color: var(--suave); padding: 18px 10px; }
 .lista-numeros > li.vacio, .vacio { display: block; text-align: center; color: var(--suave); padding: 30px; list-style: none; }
 .decimo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; text-decoration: none; color: inherit;
   background: linear-gradient(135deg, #fff, #f3f6fb); border-bottom: 2px dashed var(--linea); }

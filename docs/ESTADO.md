@@ -4,7 +4,7 @@ Lotería de Navidad de una persona, desde el móvil y en la red local: mis núme
 
 - **Repo:** https://github.com/hombrelobo2/loteria (GPL-3.0, «Code por Hombrelobo»)
 - **Origen:** infraestructura de Gestión Menú 1.1.1 (Docker, Portainer, entrypoint, copias, Telegram, deploy/); la app es nueva.
-- **Versión actual:** 1.3.1 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
+- **Versión actual:** 1.3.2 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
 
 ## Despliegue
 
@@ -54,6 +54,7 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 
 | Versión | Cambios |
 |---|---|
+| 1.3.2 | El buscador de «Mis números» vuelve a filtrar (la tarjeta con `display:flex` de 1.3.1 anulaba `hidden`; ahora `[hidden]` gana siempre). La misma caja en «Me comparten», visible desde el primer número (antes solo con más de 4); busca sin tildes ni mayúsculas, varias palabras a la vez, y avisa si no hay coincidencias |
 | 1.3.1 | Fuera la pestaña «Resumen» (se llega pulsando el título), 5 pestañas con más sitio en el móvil; tarjetas de «Mis números» más compactas (pseudónimo debajo del número, sin «—» vacío, chip «Yo» a la derecha); archivar sorteo y eliminar sorteo con copia previa descargable |
 | 1.3.0 | Lista para comprobar el sorteo número a número (filtros y modo uno a uno, premio a mano) y resumen total: gastado, lo que me cuesta, me deben / debo (igual que el balance por persona), premio bruto/neto y beneficio neto |
 | 1.2.1 | QR del 2FA: el SVG ya se escala entero (antes el CSS lo recortaba y las apps decían «no válido»), negro sobre blanco con borde de 4 módulos, emisor «Loteria» sin tilde y clave en grupos de 4 para meterla a mano |

@@ -475,6 +475,27 @@ def test_archivar_y_eliminar_sorteo_con_copia():
     assert "borrado" in r.text and "/copias/antes-de-borrar-sorteo-" in r.text
 
 
+def test_buscador_en_mis_numeros_y_me_comparten():
+    tmp = tempfile.mkdtemp()
+    app = create_app({"DATA_DIR": tmp, "PASSWORD": "s", "SECRET_KEY": "x", "TESTING": True})
+    c = app.test_client()
+    tok = _csrf(c.get("/entrar").text)
+    c.post("/entrar", data={"_csrf": tok, "usuario": "admin", "clave": "s"})
+    tok = _csrf(c.get("/ajustes").text)
+    # Sin números no hay caja; con uno ya sale (antes hacían falta más de 4)
+    assert 'class="buscador"' not in c.get("/mios").text and 'class="buscador"' not in c.get("/conmigo").text
+    c.post("/mios/nuevo", data={"_csrf": tok, "numero": "11111", "importe": "20", "origen": "Doña Manolita"})
+    c.post("/conmigo/nuevo", data={"_csrf": tok, "numero": "22222", "persona": "Marta", "importe": "5"})
+    for url, num in (("/mios", "11111"), ("/conmigo", "22222")):
+        r = c.get(url)
+        assert 'class="buscador"' in r.text and 'data-buscar=".lista-numeros > li[data-texto]"' in r.text
+        assert re.search(r'<li data-texto="[^"]*' + num, r.text) and 'id="sin-resultados" hidden' in r.text
+    assert re.search(r'<li data-texto="[^"]*Marta', c.get("/conmigo").text)
+    # El atributo hidden debe ganar a display:flex de las tarjetas (era el fallo)
+    css = c.get("/static/estilo.css").text
+    assert "[hidden] { display: none !important; }" in css
+
+
 if __name__ == "__main__":
     test_utilidades()
     test_flujo_completo()
@@ -485,4 +506,5 @@ if __name__ == "__main__":
     test_saldar_y_pseudonimo_minuscula()
     test_comprobar_y_resumen_total()
     test_archivar_y_eliminar_sorteo_con_copia()
+    test_buscador_en_mis_numeros_y_me_comparten()
     print("✅ Todo bien")
