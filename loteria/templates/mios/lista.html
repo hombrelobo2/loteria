@@ -13,7 +13,7 @@
       <a class="decimo{{ ' con-premio' if b.premio_cent }}" href="{{ url_for('mio', bid=b.id) }}">
         <div class="decimo-izq">
           <div class="numero">{{ b.numero }}{{ alias(b) }}</div>
-          <div class="decimo-origen">{{ b.origen or '—' }}</div>
+          {% if b.origen %}<div class="decimo-origen">{{ b.origen }}</div>{% endif %}
         </div>
         <div class="decimo-der">
           <b>{{ b.importe_cent|euros }}</b>

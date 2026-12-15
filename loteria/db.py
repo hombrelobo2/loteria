@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS sorteos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre TEXT NOT NULL,                       -- «Navidad 2026», «El Niño 2027»
     fecha TEXT NOT NULL DEFAULT '',             -- AAAA-MM-DD
-    precio_decimo_cent INTEGER NOT NULL DEFAULT 2000
+    precio_decimo_cent INTEGER NOT NULL DEFAULT 2000,
+    archivado INTEGER NOT NULL DEFAULT 0        -- 1.3.1: terminado; se guarda pero sale aparte
 );
 
 -- Agenda común: a quién le comparto y quién me comparte
@@ -141,6 +142,8 @@ def migrar(con):
     for tabla in ("billetes", "compartidos"):
         if "alias" not in columnas(tabla):
             con.execute(f"ALTER TABLE {tabla} ADD COLUMN alias TEXT NOT NULL DEFAULT ''")
+    if "archivado" not in columnas("sorteos"):
+        con.execute("ALTER TABLE sorteos ADD COLUMN archivado INTEGER NOT NULL DEFAULT 0")
     if "token" not in columnas("personas"):
         con.execute("ALTER TABLE personas ADD COLUMN token TEXT")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS personas_token ON personas(token)")
@@ -230,7 +233,7 @@ def sorteo_activo():
     db = get_db()
     sid = ajustes().get("sorteo_id")
     s = db.execute("SELECT * FROM sorteos WHERE id=?", (sid,)).fetchone() if sid else None
-    return s or db.execute("SELECT * FROM sorteos ORDER BY fecha DESC, id DESC").fetchone()
+    return s or db.execute("SELECT * FROM sorteos ORDER BY archivado, fecha DESC, id DESC").fetchone()
 
 
 # ---------------------------------------------------------------- personas

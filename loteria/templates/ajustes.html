@@ -11,7 +11,11 @@
     <div class="dos-col">
       <div class="campo"><label for="sorteo_id">Sorteo</label>
         <select id="sorteo_id" name="sorteo_id">
-          {% for s in sorteos %}<option value="{{ s.id }}" {{ 'selected' if s.id == sorteo.id }}>{{ s.nombre }}{% if s.fecha %} · {{ s.fecha|fecha }}{% endif %}</option>{% endfor %}
+          {% for s in sorteos if not s.archivado %}<option value="{{ s.id }}" {{ 'selected' if s.id == sorteo.id }}>{{ s.nombre }}{% if s.fecha %} · {{ s.fecha|fecha }}{% endif %}</option>{% endfor %}
+          {% set archivados = sorteos|selectattr('archivado')|list %}
+          {% if archivados %}<optgroup label="📦 Archivados">
+          {% for s in archivados %}<option value="{{ s.id }}" {{ 'selected' if s.id == sorteo.id }}>{{ s.nombre }}{% if s.fecha %} · {{ s.fecha|fecha }}{% endif %}</option>{% endfor %}
+          </optgroup>{% endif %}
         </select></div>
       <div class="campo"><label for="titulo">Título de la app</label>
         <input type="text" id="titulo" name="titulo" maxlength="80" value="{{ aj.titulo }}"></div>
@@ -160,16 +164,37 @@
     </div>
   </form>
 
-  {% if sorteos|length > 1 %}
-  <form method="post" class="tarjeta peligro" style="margin-top:16px">
-    {{ csrf() }}
-    <h3>🗑️ Borrar {{ sorteo.nombre }}</h3>
-    <p class="ayuda" style="margin-top:-4px">Borra este sorteo con sus números, repartos, premios y fotos. La agenda se queda.
-      Antes se guarda una copia automática en el servidor.</p>
-    <div class="campo"><label for="frase">Escribe <b>{{ frase }}</b> para confirmar</label>
-      <input type="text" id="frase" name="frase" autocomplete="off" autocapitalize="characters" spellcheck="false" required data-frase="{{ frase }}"></div>
-    <button class="btn rojo bloque-movil" name="accion" value="sorteo_borrar" data-boton-frase disabled>🗑️ Borrar sorteo</button>
-  </form>
-  {% endif %}
+  <div class="tarjeta peligro" style="margin-top:16px; scroll-margin-top:120px" id="archivar">
+    <h3>📦 Archivar o eliminar {{ sorteo.nombre }}{% if sorteo.archivado %} <span class="chip-reparto">archivado</span>{% endif %}</h3>
+    {% if copia_previa %}
+    <div class="aviso ok" style="margin:6px 0 12px">💾 Copia guardada antes del cambio:
+      <a href="{{ url_for('copia_guardada', nombre=copia_previa) }}"><b>⬇️ descargar {{ copia_previa }}</b></a></div>
+    {% endif %}
+    <p class="ayuda" style="margin-top:-4px"><b>1.</b> Saca antes una copia (también se guarda una automática en el servidor al archivar o borrar):</p>
+    <a class="btn oro bloque-movil" href="{{ url_for('copia') }}">⬇️ Descargar copia (.zip)</a>
+
+    <form method="post" style="margin-top:18px">
+      {{ csrf() }}
+      {% if sorteo.archivado %}
+      <p class="ayuda"><b>2.</b> Este sorteo está archivado: sus datos siguen ahí y lo ves desde «Archivados». Puedes devolverlo a la lista normal.</p>
+      <button class="btn sec bloque-movil" name="accion" value="sorteo_desarchivar">↩️ Desarchivar</button>
+      {% else %}
+      <p class="ayuda"><b>2.</b> <b>Archivar</b> lo da por terminado: se guarda entero (números, repartos, premios, fotos) pero sale aparte, en «Archivados», y la app pasa al sorteo más reciente.</p>
+      <button class="btn sec bloque-movil" name="accion" value="sorteo_archivar"
+              data-confirmar-boton="Se guardará una copia y se archivará {{ sorteo.nombre }}. ¿Seguir?">📦 Archivar sorteo</button>
+      {% endif %}
+    </form>
+
+    <form method="post" style="margin-top:18px">
+      {{ csrf() }}
+      <p class="ayuda"><b>3.</b> <b>Eliminar</b> borra este sorteo con sus números, repartos, premios y fotos. La agenda se queda.
+        {% if sorteos|length < 2 %}Es el único sorteo: para eliminarlo crea antes el siguiente.{% endif %}</p>
+      {% if sorteos|length > 1 %}
+      <div class="campo"><label for="frase">Escribe <b>{{ frase }}</b> para confirmar</label>
+        <input type="text" id="frase" name="frase" autocomplete="off" autocapitalize="characters" spellcheck="false" required data-frase="{{ frase }}"></div>
+      <button class="btn rojo bloque-movil" name="accion" value="sorteo_borrar" data-boton-frase disabled>🗑️ Eliminar sorteo</button>
+      {% endif %}
+    </form>
+  </div>
 </section>
 {% endblock %}
