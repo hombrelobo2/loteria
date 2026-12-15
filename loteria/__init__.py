@@ -1127,6 +1127,20 @@ def create_app(test_config=None):
                     db.execute("UPDATE sorteos SET nombre=?, fecha=?, precio_decimo_cent=? WHERE id=?",
                                (nombre, fecha, precio, sorteo()["id"]))
                     flash("Sorteo guardado.", "ok")
+            elif accion in ("sorteo_archivar", "sorteo_desarchivar"):
+                s = sorteo()
+                if accion == "sorteo_archivar":
+                    previa = copias.guardar_previa(app.config["DATA_DIR"], "archivar-sorteo")
+                    session["copia_previa"] = previa
+                    db.execute("UPDATE sorteos SET archivado=1 WHERE id=?", (s["id"],))
+                    otro = db.execute("SELECT id FROM sorteos WHERE archivado=0 ORDER BY fecha DESC, id DESC").fetchone()
+                    if otro:
+                        D.guardar_ajuste("sorteo_id", otro["id"])
+                    flash(f"📦 {s['nombre']} archivado, con todos sus datos. Antes se ha guardado una copia "
+                          "(puedes descargarla aquí abajo). Para volver a verlo, elígelo en «Archivados».", "ok")
+                else:
+                    db.execute("UPDATE sorteos SET archivado=0 WHERE id=?", (s["id"],))
+                    flash(f"{s['nombre']} vuelve a la lista de sorteos.", "ok")
             elif accion == "sorteo_borrar":
                 escrito = " ".join((request.form.get("frase") or "").split()).upper()
                 if escrito != FRASE_BORRAR:
@@ -1136,6 +1150,7 @@ def create_app(test_config=None):
                 else:
                     s = sorteo()
                     previa = copias.guardar_previa(app.config["DATA_DIR"], "borrar-sorteo")
+                    session["copia_previa"] = previa
                     fotos = [r[0] for r in db.execute(
                         "SELECT foto FROM billetes WHERE sorteo_id=? AND foto IS NOT NULL UNION ALL "
                         "SELECT foto FROM compartidos WHERE sorteo_id=? AND foto IS NOT NULL", (s["id"], s["id"]))]
@@ -1144,12 +1159,14 @@ def create_app(test_config=None):
                     db.commit()
                     for f_ in fotos:
                         borrar_foto(f_)
-                    flash(f"🗑️ {s['nombre']} borrado. Copia previa en el servidor: copias/{previa}.", "ok")
+                    flash(f"🗑️ {s['nombre']} borrado. Antes se ha guardado una copia en el servidor "
+                          f"(copias/{previa}); puedes descargarla aquí abajo.", "ok")
             db.commit()
             return redirect(url_for("ajustes"))
         totp_nuevo = session.get("totp_nuevo")
         qr = SEG.qr_svg(SEG.uri_otpauth(totp_nuevo, aj()["admin_usuario"] or "admin")) if totp_nuevo else ""
         return render_template("ajustes.html", sorteos=D.sorteos(), tg_msgs=session.pop("tg_msgs", []),
+                               copia_previa=session.pop("copia_previa", None),
                                frase=FRASE_BORRAR, totp_nuevo=totp_nuevo, qr=qr, secreto_legible=SEG.secreto_legible,
                                codigos_rec=session.pop("codigos_rec", None),
                                n_rec=len([x for x in aj()["totp_recuperacion"].split(",") if x]))
@@ -1261,6 +1278,13 @@ def create_app(test_config=None):
         nombre = f"loteria-copia-{datetime.now().strftime('%Y%m%d-%H%M')}.zip"
         return Response(copias.exportar(app.config["DATA_DIR"]), mimetype="application/zip",
                         headers={"Content-Disposition": f"attachment; filename={nombre}"})
+
+    @app.get("/copias/<nombre>")
+    def copia_guardada(nombre):
+        """Descarga una de las copias automáticas que se guardan antes de importar, archivar o borrar."""
+        if not re.fullmatch(r"antes-de-[a-z-]+-\d{8}-\d{6}\.zip", nombre):
+            abort(404)
+        return send_from_directory(os.path.join(app.config["DATA_DIR"], "copias"), nombre, as_attachment=True)
 
     @app.post("/importar")
     def importar():

@@ -4,7 +4,7 @@ Lotería de Navidad de una persona, desde el móvil y en la red local: mis núme
 
 - **Repo:** https://github.com/hombrelobo2/loteria (GPL-3.0, «Code por Hombrelobo»)
 - **Origen:** infraestructura de Gestión Menú 1.1.1 (Docker, Portainer, entrypoint, copias, Telegram, deploy/); la app es nueva.
-- **Versión actual:** 1.3.0 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
+- **Versión actual:** 1.3.1 · planificación inicial en [`PLANIFICACION.md`](../PLANIFICACION.md)
 
 ## Despliegue
 
@@ -25,7 +25,7 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 ```
 
 ## Modelo de datos (importes en céntimos)
-- `ajustes` (título, sorteo activo, Telegram), `sorteos(id, nombre, fecha, precio_decimo_cent)`.
+- `ajustes` (título, sorteo activo, Telegram), `sorteos(id, nombre, fecha, precio_decimo_cent, archivado)`.
 - `personas(id, nombre, telefono, notas, token)`: agenda común; se crea sola al escribir un nombre nuevo (sin distinguir mayúsculas).
 - `billetes(sorteo, numero, alias, origen, importe_cent, foto, premio_extra, premio_extra_estado, notas)` + `repartos(billete, persona, importe_cent, tipo, pagado, premio_pagado, enviado, confirmado, confirmado_en, notas)`.
 - `compartidos(sorteo, numero, alias, persona, origen, importe_cent, tipo, pagado, confirmado, confirmado_en, foto, premio_extra, premio_extra_estado, cobrado, notas)`.
@@ -38,7 +38,8 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 - **WhatsApp:** `wa.me` con el texto; la foto se adjunta a mano (sin HTTPS el móvil no deja compartir archivos). Como es local, los mensajes no llevan enlaces a la app. Pulsar 💬 marca el reparto como «enviado».
 - **Repartos:** no se puede repartir más de lo comprado; un número no se repite en el mismo sorteo (se suma el importe).
 - **Fotos:** reducidas a 1600 px en JPEG (o PDF tal cual) en `/data/resguardos`, nombres `<uuid>.jpg|pdf` y solo se sirven esos.
-- **Sorteos:** varios; todo cuelga del sorteo activo. Borrar uno exige escribir «BORRAR SORTEO» y guarda copia previa.
+- **Sorteos:** varios; todo cuelga del sorteo activo. En Ajustes, «Archivar o eliminar»: primero botón de descargar copia; archivar (1.3.1) guarda copia previa, marca `archivado=1` (sale en «📦 Archivados» del selector, datos intactos, se puede desarchivar) y pasa al sorteo más reciente; eliminar exige escribir «BORRAR SORTEO» y guarda copia previa. Las copias previas de `/data/copias` se descargan en `/copias/<nombre>` (solo nombres `antes-de-…zip`).
+- **Navegación (1.3.1):** sin pestaña «Resumen»: el título de la barra lleva al resumen (subrayado cuando estás en él). 5 pestañas.
 - **Tipos de participación (1.1.0):** `vendido` (deuda si no está pagado), `cambiado` (lo que doy cuenta a favor y lo que me dan en contra: un cambio igualado da 0; `pagado` = saldado) y `regalado` (sin deuda). Lo de antes de la 1.1.0 queda como vendido.
 - **Balance por persona:** neto = vendido sin pagar (me deben − debo) + diferencia de cambios sin saldar + premios por cobrar − premios por pagar. Sorteo activo o todos.
 - **Enlace personal:** `/p/<token>` (aleatorio, se puede cambiar) es lo único accesible sin contraseña; enseña solo lo de esa persona en el sorteo activo y guarda 👍/👎 con fecha. Cambiar importe o tipo borra la confirmación. La URL sale de `LOTERIA_URL_BASE`; al ser solo red local, el enlace solo abre desde casa o con VPN.
@@ -53,6 +54,7 @@ loteria/static/       estilo.css (familia CestaOLA, azul lotería #1d3f6e), app.
 
 | Versión | Cambios |
 |---|---|
+| 1.3.1 | Fuera la pestaña «Resumen» (se llega pulsando el título), 5 pestañas con más sitio en el móvil; tarjetas de «Mis números» más compactas (pseudónimo debajo del número, sin «—» vacío, chip «Yo» a la derecha); archivar sorteo y eliminar sorteo con copia previa descargable |
 | 1.3.0 | Lista para comprobar el sorteo número a número (filtros y modo uno a uno, premio a mano) y resumen total: gastado, lo que me cuesta, me deben / debo (igual que el balance por persona), premio bruto/neto y beneficio neto |
 | 1.2.1 | QR del 2FA: el SVG ya se escala entero (antes el CSS lo recortaba y las apps decían «no válido»), negro sobre blanco con borde de 4 módulos, emisor «Loteria» sin tilde y clave en grupos de 4 para meterla a mano |
 | 1.2.0 | Pseudónimo en minúscula; saldar el balance con pago en metálico o condonación (con historial y deshacer); usuario y contraseña en la base de datos (fuera del compose) con 2FA TOTP, límite de intentos, cabeceras y guía de HTTPS |

@@ -440,6 +440,41 @@ def test_comprobar_y_resumen_total():
     assert "Resumen total" in c.get("/").text and "Comprobar el sorteo" in c.get("/").text
 
 
+def test_archivar_y_eliminar_sorteo_con_copia():
+    tmp = tempfile.mkdtemp()
+    app = create_app({"DATA_DIR": tmp, "PASSWORD": "s", "SECRET_KEY": "x", "TESTING": True})
+    c = app.test_client()
+    tok = _csrf(c.get("/entrar").text)
+    c.post("/entrar", data={"_csrf": tok, "usuario": "admin", "clave": "s"})
+    tok = _csrf(c.get("/ajustes").text)
+    # Sin pestaña «Resumen»: al resumen se llega desde el título
+    r = c.get("/mios")
+    assert "</span>Resumen</a>" not in r.text and 'class="marca" href="/"' in r.text
+    assert 'class="marca activo"' in c.get("/").text
+    c.post("/mios/nuevo", data={"_csrf": tok, "numero": "11111", "importe": "20"})
+    with app.app_context():
+        viejo = D.sorteo_activo()["id"]
+    c.post("/ajustes", data={"_csrf": tok, "accion": "sorteo_nuevo", "nombre": "El Niño 2027", "precio": "20"})
+    c.post("/ajustes", data={"_csrf": tok, "accion": "general", "sorteo_id": str(viejo)})
+    # Archivar: copia antes, se conserva todo y pasa al otro sorteo
+    r = c.post("/ajustes", data={"_csrf": tok, "accion": "sorteo_archivar"}, follow_redirects=True)
+    assert "archivado" in r.text and "Archivados" in r.text
+    previa = re.search(r'href="/copias/(antes-de-archivar-sorteo-[^"]+\.zip)"', r.text).group(1)
+    z = c.get(f"/copias/{previa}")
+    assert z.status_code == 200 and zipfile.ZipFile(io.BytesIO(z.data)).namelist()
+    assert c.get("/copias/..%2Floteria.db").status_code == 404
+    with app.app_context():
+        assert D.sorteo_activo()["nombre"] == "El Niño 2027"
+    c.post("/ajustes", data={"_csrf": tok, "accion": "general", "sorteo_id": str(viejo)})
+    assert "11111" in c.get("/mios").text                   # los datos siguen ahí
+    c.post("/ajustes", data={"_csrf": tok, "accion": "sorteo_desarchivar"})
+    with app.app_context():
+        assert not D.get_db().execute("SELECT archivado FROM sorteos WHERE id=?", (viejo,)).fetchone()[0]
+    # Eliminar: también deja copia descargable
+    r = c.post("/ajustes", data={"_csrf": tok, "accion": "sorteo_borrar", "frase": "borrar sorteo"}, follow_redirects=True)
+    assert "borrado" in r.text and "/copias/antes-de-borrar-sorteo-" in r.text
+
+
 if __name__ == "__main__":
     test_utilidades()
     test_flujo_completo()
@@ -449,4 +484,5 @@ if __name__ == "__main__":
     test_primera_vez_2fa_y_limite()
     test_saldar_y_pseudonimo_minuscula()
     test_comprobar_y_resumen_total()
+    test_archivar_y_eliminar_sorteo_con_copia()
     print("✅ Todo bien")
