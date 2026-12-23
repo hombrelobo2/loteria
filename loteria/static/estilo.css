@@ -154,6 +154,21 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--o
 .cambiar-pago select { max-width: 190px; }
 .trampa { position: absolute; left: -9999px; }
 
+/* Desplegable de contactos (app.js lo monta sobre el campo de la persona) */
+.combo { position: relative; }
+.combo input { padding-right: 52px; }
+.combo-boton { position: absolute; top: 0; right: 0; width: 48px; height: 100%; border: 0; background: none; padding: 0;
+  font-size: 1.2rem; color: var(--vino); cursor: pointer; }
+.combo-lista { position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px; list-style: none;
+  max-height: 260px; overflow-y: auto; overscroll-behavior: contain; background: #fff; border: 1.5px solid var(--linea);
+  border-radius: 12px; box-shadow: 0 12px 30px -10px rgba(60, 30, 20, .4); }
+.combo-lista li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 8px 10px;
+  border-radius: 8px; cursor: pointer; }
+.combo-lista li span { overflow-wrap: anywhere; }
+.combo-lista li small { color: var(--suave); white-space: nowrap; }
+.combo-lista li[aria-selected=true] { font-weight: 700; color: var(--vino); }
+.combo-lista li:hover, .combo-lista li.activa { background: var(--oro-claro); }
+
 /* ---------- botones ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600;
