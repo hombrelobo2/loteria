@@ -14,6 +14,7 @@ sys.path.insert(0, RAIZ)
 
 from loteria import a_cent, create_app, decimos_txt, euros, numero_valido, telefono_wa  # noqa: E402
 from loteria import db as D  # noqa: E402
+from loteria import lista_oficial as LO  # noqa: E402
 
 
 def _csrf(html):
@@ -375,6 +376,130 @@ def test_saldar_y_pseudonimo_minuscula():
     assert "Te debe 6 €" in r.text
 
 
+def _texto_lista(gordo="11076", segundo="41078", tercero="65539",
+                 cuartos=("83256", "48712"), quintos=("91256", "02468", "13579", "24680", "35791", "46802", "57913", "68024")):
+    """Texto con la forma del PDF oficial y el programa de premios completo (números inventados)."""
+    out = ["SORTEO EXTRAORDINARIO DE NAVIDAD", "CELEBRADO EN MADRID EL DÍA 22 DE DICIEMBRE DE 2026"]
+    for numero, euros_ in [(gordo, "4.000.000"), (segundo, "1.250.000"), (tercero, "500.000")] + \
+            [(n, "200.000") for n in cuartos] + [(n, "60.000") for n in quintos]:
+        out += [numero, euros_, "DE EUROS"]
+    lineas = []
+    for n, aprox in ((gordo, 20000), (segundo, 12500), (tercero, 9600)):
+        lineas += [(int(n) - 1, "a", aprox), (int(n) + 1, "a", aprox)]
+        lineas += [(x, "t", 1000) for x in range(int(n[-2:]), 100000, 100) if x != int(n)]
+    for n in (gordo, segundo, tercero) + cuartos:
+        base = int(n) // 100 * 100
+        lineas += [(x, "c", 1000) for x in range(base, base + 100) if x != int(n)]
+    pedreas = [13, 76] + [x for x in range(100, 100000, 53) if x != 12345][:1792]
+    lineas += [(x, ".", 1000) for x in pedreas]
+    out += [f"{n:05d} . . {c} . . . {e}" for n, c, e in lineas]
+    out.append("Tienen reintegro de 200 euros todos los billetes que terminen en 6, salvo el primero.")
+    return "\n".join(out)
+
+
+def test_lista_oficial_lectura():
+    import pytest
+    texto = _texto_lista()
+    lista = LO.leer_lista(texto)
+    assert lista["fecha"] == "2026-12-22" and lista["gordo"] == "11076" and lista["reintegro"] == "6"
+
+    def total(n):
+        return sum(cent for _, cent in LO.premio_de(lista, n))
+    esperado = {"11076": 40000000, "41078": 12500000, "65539": 5000000, "83256": 2002000, "91256": 602000,
+                "11075": 210000, "00076": 22000, "00013": 10000, "12346": 2000, "12345": 0}
+    assert {n: total(n) for n in esperado} == esperado
+    lineas = texto.split("\n")
+    primera = next(i for i, x in enumerate(lineas) if x.startswith("00013"))
+    malas = [lineas[:primera] + lineas[primera + 1:],                      # falta una línea
+             lineas[:len(lineas) // 2] + lineas[-1:],                      # falta la segunda página
+             [x.replace("1000", "2000") if i == primera else x for i, x in enumerate(lineas)],
+             [x.replace("terminen en 6", "terminen en 5") for x in lineas],
+             ["OTRA COSA"]]
+    for mala in malas:
+        with pytest.raises(LO.ListaNoValida):
+            LO.leer_lista("\n".join(mala))
+    for datos in (b"hola", b"%PDF-1.4 roto"):
+        with pytest.raises(LO.ListaNoValida):
+            LO.texto_de_pdf(datos)
+
+
+def test_lista_oficial_en_comprobar():
+    """Subir la lista solo propone; confirmar guarda, respeta lo que no coincide y avisa una sola vez."""
+    tmp = tempfile.mkdtemp()
+    app = create_app({"DATA_DIR": tmp, "PASSWORD": "s", "SECRET_KEY": "x", "TESTING": True})
+    from loteria import telegram as tg
+    avisos = []
+    tg.enviar_en_segundo_plano = lambda token, chats, t: avisos.append(t)
+    c = app.test_client()
+    _entrar(c)
+    tok = _csrf(c.get("/ajustes").text)
+    with app.app_context():
+        db = D.get_db()
+        db.execute("UPDATE sorteos SET fecha='2026-12-22'")
+        D.guardar_ajuste("telegram_token", "1:x")
+        D.guardar_ajuste("telegram_chats", "1")
+        db.commit()
+        sid = D.sorteo_activo()["id"]
+    for numero in ("11076", "00013", "12345", "00076"):
+        c.post("/mios/nuevo", data={"_csrf": tok, "numero": numero, "importe": "20"})
+    c.post("/comprobar/00076", data={"_csrf": tok, "premio": "100"})     # a mano y mal: son 220 €
+    avisos.clear()
+
+    def estado():
+        with app.app_context():
+            return D.premios(sid), set(D.comprobados(sid))
+
+    def subir(datos=b"%PDF-prueba"):
+        return c.post("/comprobar/lista", data={"_csrf": tok, "lista": (io.BytesIO(datos), "lista.pdf")},
+                      content_type="multipart/form-data", follow_redirects=True).text
+
+    assert "No hay ninguna lista" in c.post("/comprobar/lista/confirmar", data={"_csrf": tok}, follow_redirects=True).text
+    assert "no es un PDF" in subir(b"hola")
+    assert "no se puede leer" in subir(b"%PDF-1.4 roto")
+    assert "pasa de 5 MB" in subir(b"%PDF" + b"0" * (5 * 1024 * 1024))
+    real = LO.texto_de_pdf
+    LO.texto_de_pdf = lambda datos: _texto_lista()
+    try:
+        antes = estado()
+        r = subir()
+        assert "Lista oficial cargada" in r and estado() == antes and not avisos
+        assert "La lista dice <b>400.000 €" in r and "No sale en la lista" in r
+        assert "1 no coincide con lo que pusiste" in r and "No coinciden (1)" in r
+        dif = c.get("/comprobar?ver=difieren").text
+        assert "Tú pusiste 100 €, la lista dice 220 €" in dif and "Usar lo de la lista" in dif
+        assert "✓ Confirmar los 3 pendientes" in r                      # 00076 ya estaba comprobado a mano
+        # Un número añadido después también sale detectado
+        c.post("/conmigo/nuevo", data={"_csrf": tok, "numero": "41078", "importe": "5", "persona": "Luis"})
+        assert "La lista dice <b>125.000 €" in c.get("/comprobar").text
+        c.post("/comprobar/lista/confirmar", data={"_csrf": tok})
+        premios, hechos = estado()
+        assert premios == {"11076": 40000000, "41078": 12500000, "00013": 10000, "00076": 10000}
+        assert hechos == {"11076", "41078", "00013", "12345", "00076"} and len(avisos) == 1
+        c.post("/comprobar/00076", data={"_csrf": tok, "premio": "220"})
+        assert "No coinciden" not in c.get("/comprobar").text
+        # Otra fecha, sin fecha o décimo que no es de 20 €: se rechaza
+        for cambio, mensaje in (("fecha='2025-12-22'", "La lista es del 22/12/2026"), ("fecha=''", "no tiene fecha"),
+                                ("precio_decimo_cent=300", "décimos de 20 €")):
+            with app.app_context():
+                D.get_db().execute(f"UPDATE sorteos SET {cambio}")
+                D.get_db().commit()
+            assert mensaje in subir()
+            assert "La lista dice" not in c.get("/comprobar?ver=todos").text
+            with app.app_context():
+                D.get_db().execute("UPDATE sorteos SET fecha='2026-12-22', precio_decimo_cent=2000")
+                D.get_db().commit()
+        premios = estado()[0]
+        c.post("/comprobar/lista/quitar", data={"_csrf": tok})
+        assert estado()[0] == premios and "Elegir el PDF" in c.get("/comprobar").text
+        subir()
+        with app.app_context():
+            D.get_db().execute("DELETE FROM sorteos WHERE id=?", (sid,))
+            D.get_db().commit()
+            assert not D.get_db().execute("SELECT 1 FROM listas_oficiales").fetchone()
+    finally:
+        LO.texto_de_pdf = real
+
+
 def test_comprobar_y_resumen_total():
     """Lista de comprobación (premio a mano, filtros, uno a uno) y resumen total coherente con el balance."""
     tmp = tempfile.mkdtemp()
@@ -520,6 +645,8 @@ if __name__ == "__main__":
     test_totp_compatible()
     test_primera_vez_2fa_y_limite()
     test_saldar_y_pseudonimo_minuscula()
+    test_lista_oficial_lectura()
+    test_lista_oficial_en_comprobar()
     test_comprobar_y_resumen_total()
     test_archivar_y_eliminar_sorteo_con_copia()
     test_buscador_en_mis_numeros_y_me_comparten()

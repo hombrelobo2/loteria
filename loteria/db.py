@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Lotería · Code por Hombrelobo
 """Acceso a SQLite: esquema, ajustes, consultas y cuentas (importes siempre en céntimos)."""
+import json
 import os
 import sqlite3
 from datetime import date
 
 from flask import current_app, g
+
+from . import lista_oficial as LO
 
 ARCHIVO_BD = "loteria.db"
 
@@ -120,6 +123,13 @@ CREATE TABLE IF NOT EXISTS comprobados (
     numero TEXT NOT NULL,
     comprobado_en TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     PRIMARY KEY (sorteo_id, numero)
+);
+
+-- 1.4.0 · Lista oficial leída del PDF (JSON de lista_oficial.leer_lista); solo propone, no pone premios
+CREATE TABLE IF NOT EXISTS listas_oficiales (
+    sorteo_id INTEGER PRIMARY KEY REFERENCES sorteos(id) ON DELETE CASCADE,
+    datos TEXT NOT NULL,
+    subida_en TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 """
 
@@ -486,12 +496,30 @@ def marcar_comprobado(sorteo_id, numero, si=True):
         db.execute("DELETE FROM comprobados WHERE sorteo_id=? AND numero=?", (sorteo_id, numero))
 
 
+def lista_oficial(sorteo):
+    """La lista subida para este sorteo, o None. Si después cambian su fecha o el precio, deja de valer."""
+    r = get_db().execute("SELECT datos FROM listas_oficiales WHERE sorteo_id=?", (sorteo["id"],)).fetchone()
+    lista = json.loads(r["datos"]) if r else None
+    if lista and lista["fecha"] == sorteo["fecha"] and sorteo["precio_decimo_cent"] == LO.PRECIO_DECIMO_CENT:
+        return lista
+    return None
+
+
+def guardar_lista_oficial(sorteo_id, lista):
+    get_db().execute(
+        "INSERT INTO listas_oficiales (sorteo_id, datos) VALUES (?, ?) ON CONFLICT(sorteo_id) "
+        "DO UPDATE SET datos=excluded.datos, subida_en=datetime('now','localtime')", (sorteo_id, json.dumps(lista)))
+
+
 def lista_comprobacion(sorteo):
     """Cada número que juego (mío y/o compartido), una vez, con su estado de comprobación y las cuentas del premio.
 
     premio_cent / premio_neto_cent: mi parte (lo mío de mis números menos lo repartido, más lo que me comparten).
-    premio_llevo_cent: premio de todo lo que llevo en ese número (incluye lo que es de otros)."""
+    premio_llevo_cent: premio de todo lo que llevo en ese número (incluye lo que es de otros).
+    detectado / detectado_cent: lo que dice la lista oficial por décimo (None si no hay lista cargada).
+    difiere: ya hay un premio puesto o está comprobado, y la lista dice otra cosa."""
     hechos = comprobados(sorteo["id"])
+    oficial = lista_oficial(sorteo)
     nums = {}
 
     def de(x):
@@ -523,6 +551,10 @@ def lista_comprobacion(sorteo):
     for numero in sorted(nums):
         n = nums[numero]
         n["comprobado_en"] = hechos.get(numero)
+        n["detectado"] = LO.premio_de(oficial, numero) if oficial else None
+        n["detectado_cent"] = sum(cent for _, cent in n["detectado"] or [])
+        n["difiere"] = bool(oficial and n["detectado_cent"] != n["premio_decimo_cent"]
+                            and (n["comprobado_en"] or n["premio_decimo_cent"]))
         res.append(n)
     return res
 

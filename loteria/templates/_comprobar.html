@@ -16,13 +16,25 @@
   <div class="peq positivo"><b>🏆 {{ n.premio_decimo_cent|euros }} por décimo · me tocan {{ n.premio_cent|euros }}</b>{% if n.premio_neto_cent != n.premio_cent %} ({{ n.premio_neto_cent|euros }} neto){% endif %}
     {% if n.premio_otros_cent %}<span class="muted"> · para otros {{ n.premio_otros_cent|euros }}</span>{% endif %}</div>
   {% elif n.comprobado_en %}<div class="peq muted">Sin premio</div>{% endif %}
+  {% set pendiente_lista = n.detectado is not none and not n.comprobado_en and not n.difiere %}
+  {% if n.difiere %}
+  <div class="aviso-difiere peq">⚠️ Tú pusiste {{ n.premio_decimo_cent|euros }}, {% if n.detectado_cent %}la lista dice {{ n.detectado_cent|euros }}{% else %}la lista no le da premio{% endif %}.
+    <form method="post" action="{{ url_for('comprobar_numero', numero=n.numero) }}" class="en-linea">
+      {{ csrf() }}<input type="hidden" name="volver" value="{{ volver_a }}">
+      <input type="hidden" name="premio" value="{{ n.detectado_cent|euros_input }}">
+      <button class="btn sec peq" name="accion" value="comprobar">Usar lo de la lista</button></form></div>
+  {% elif pendiente_lista %}
+  <div class="peq">{% if n.detectado_cent %}📄 La lista dice <b>{{ n.detectado_cent|euros }} por décimo</b>
+    ({% for concepto, cent in n.detectado %}{{ concepto }} {{ cent|euros }}{{ ' + ' if not loop.last }}{% endfor %}){% else %}📄 No sale en la lista{% endif %}</div>
+  {% endif %}
+  {% set sin_en_lista = pendiente_lista and not n.detectado_cent %}
   <form method="post" action="{{ url_for('comprobar_numero', numero=n.numero) }}" class="form-comprobar">
     {{ csrf() }}<input type="hidden" name="volver" value="{{ volver_a }}">
     <label class="premio-input"><span class="oculto-accesible">Premio por décimo del {{ n.numero }}</span>
-      <input type="text" name="premio" inputmode="decimal" value="{{ n.premio_decimo_cent|euros_input }}" placeholder="0">
+      <input type="text" name="premio" inputmode="decimal" value="{{ (n.detectado_cent if pendiente_lista else n.premio_decimo_cent)|euros_input }}" placeholder="0">
       <span>€/décimo</span></label>
-    <button class="btn peq" name="accion" value="comprobar">✓ {{ 'Guardar' if n.comprobado_en else 'Comprobado' }}</button>
-    {% if not n.comprobado_en %}<button class="btn sec peq" name="accion" value="sin_premio">Sin premio</button>{% endif %}
+    <button class="btn peq{{ ' sec' if sin_en_lista }}" name="accion" value="comprobar">✓ {{ 'Guardar' if n.comprobado_en else ('Confirmar' if pendiente_lista and n.detectado_cent else 'Comprobado') }}</button>
+    {% if not n.comprobado_en %}<button class="btn peq{{ '' if sin_en_lista else ' sec' }}" name="accion" value="sin_premio">Sin premio</button>{% endif %}
   </form>
   {% if n.comprobado_en %}<div class="peq muted">Comprobado el {{ n.comprobado_en|fecha }}
     <form method="post" action="{{ url_for('comprobar_numero', numero=n.numero) }}" class="en-linea">

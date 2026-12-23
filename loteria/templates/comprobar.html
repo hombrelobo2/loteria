@@ -1,17 +1,45 @@
 {% extends "base.html" %}
 {% from "_comprobar.html" import tarjeta_numero with context %}
+{% from "_macros.html" import csrf %}
 {% block titulo %}Comprobar · {{ aj.titulo }}{% endblock %}
 {% block contenido %}
 <section>
   <div class="titulo-seccion"><h2>Comprobar el sorteo</h2>
     {% if total_premio %}<span class="estado confirmado">Mi parte: {{ total_premio|euros }} · neto {{ total_premio_neto|euros }}</span>{% endif %}</div>
   {% set hechos = cuantos.comprobados %}{% set todos_n = cuantos.todos %}
+  {% set volver_a = url_for('comprobar_sorteo', uno=1) if uno else url_for('comprobar_sorteo', ver=ver) %}
+  <div class="tarjeta lista-oficial">
+    <h3>📄 Lista oficial</h3>
+    {% if oficial %}
+    <p class="peq">Sorteo del {{ oficial.fecha|fecha }} · Gordo <b>{{ oficial.gordo }}</b> · reintegro <b>{{ oficial.reintegro }}</b></p>
+    {% if cuantos.pendientes %}<p class="peq muted">Pendientes: {{ a_confirmar_premio }} con premio, {{ a_confirmar - a_confirmar_premio }} sin premio.</p>{% endif %}
+    {% if cuantos.difieren %}<p class="peq"><a href="{{ url_for('comprobar_sorteo', ver='difieren') }}">⚠️ {{ cuantos.difieren }} no coincide{{ 'n' if cuantos.difieren != 1 }} con lo que pusiste</a></p>{% endif %}
+    {% if a_confirmar %}
+    <form method="post" action="{{ url_for('confirmar_lista') }}"
+          data-confirmar="¿Confirmar {{ a_confirmar }} número{{ 's' if a_confirmar != 1 }}? {{ a_confirmar_premio }} con premio y {{ a_confirmar - a_confirmar_premio }} sin premio.">
+      {{ csrf() }}<input type="hidden" name="volver" value="{{ volver_a }}">
+      <button class="btn">✓ Confirmar {{ 'los ' ~ a_confirmar ~ ' pendientes' if a_confirmar != 1 else 'el pendiente' }}</button></form>
+    {% endif %}
+    {% else %}
+    <p class="peq muted">Sube el PDF de la lista oficial del sorteo de Navidad y la app busca tus números. Nada se guarda como premio hasta que lo confirmas.</p>
+    {% endif %}
+    <div class="botones">
+      <form method="post" action="{{ url_for('subir_lista') }}" enctype="multipart/form-data" data-autoenvio>
+        {{ csrf() }}<input type="hidden" name="volver" value="{{ volver_a }}">
+        <label class="btn sec peq" for="lista-pdf">{{ 'Cambiar PDF' if oficial else 'Elegir el PDF' }}</label>
+        <input type="file" id="lista-pdf" name="lista" accept="application/pdf" class="oculto-accesible"></form>
+      {% if oficial %}
+      <form method="post" action="{{ url_for('quitar_lista') }}">{{ csrf() }}<input type="hidden" name="volver" value="{{ volver_a }}">
+        <button class="enlace-boton">Quitar lista</button></form>
+      {% endif %}
+    </div>
+  </div>
   {% if todos_n %}
   <div class="barra-progreso" role="progressbar" aria-valuemin="0" aria-valuemax="{{ todos_n }}" aria-valuenow="{{ hechos }}">
     <span style="width: {{ (100 * hechos / todos_n)|round|int }}%"></span></div>
   <p class="peq muted" style="margin-top:0">{{ hechos }} de {{ todos_n }} número{{ 's' if todos_n != 1 }} comprobado{{ 's' if todos_n != 1 }}
-    · {{ cuantos.premio }} con premio. Mira cada número en la lista oficial y apunta <b>lo que da cada décimo</b>
-    ({{ sorteo.precio_decimo_cent|euros }}): la app calcula tu parte, lo de los demás, el bruto y el neto.</p>
+    · {{ cuantos.premio }} con premio. Con el PDF cargado solo tienes que confirmar; sin él, mira cada número en la lista
+    y apunta <b>lo que da cada décimo</b> ({{ sorteo.precio_decimo_cent|euros }}): la app calcula tu parte, lo de los demás, el bruto y el neto.</p>
   {% endif %}
 
   {% if uno %}
@@ -26,7 +54,7 @@
     {% endif %}
   {% else %}
     <nav class="pestanas">
-      {% for k, t in filtros.items() %}<a href="{{ url_for('comprobar_sorteo', ver=k) }}" class="{{ 'activo' if ver == k }}">{{ t }} ({{ cuantos[k] }})</a>{% endfor %}
+      {% for k, t in filtros.items() if k != 'difieren' or cuantos.difieren or ver == k %}<a href="{{ url_for('comprobar_sorteo', ver=k) }}" class="{{ 'activo' if ver == k }}">{{ t }} ({{ cuantos[k] }})</a>{% endfor %}
     </nav>
     {% if cuantos.pendientes %}<div class="botones" style="margin-bottom:12px"><a class="btn" href="{{ url_for('comprobar_sorteo', uno=1) }}">▶ Comprobar uno a uno</a></div>{% endif %}
     <ul class="lista-comprobar">
@@ -35,11 +63,12 @@
       <li class="vacio">{% if not cuantos.todos %}Todavía no juegas ningún número en {{ sorteo.nombre }}.
         {% elif ver == 'pendientes' %}🎉 No queda ningún número por comprobar.
         {% elif ver == 'premio' %}Ningún número tiene premio (todavía).
+        {% elif ver == 'difieren' %}Todo coincide con la lista oficial.
         {% else %}Aún no has comprobado ningún número.{% endif %}</li>
       {% endfor %}
     </ul>
   {% endif %}
-  <p class="ayuda">Los premios siempre se meten a mano, aquí o en <a href="{{ url_for('premios') }}">Premios</a> (es el mismo dato).
+  <p class="ayuda">Los premios se confirman desde la lista oficial en PDF o se escriben a mano, aquí o en <a href="{{ url_for('premios') }}">Premios</a> (es el mismo dato).
     Con Telegram configurado, al poner un premio te llega el aviso.</p>
 </section>
 {% endblock %}
