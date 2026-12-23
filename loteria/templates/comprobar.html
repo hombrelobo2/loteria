@@ -12,8 +12,7 @@
     <h3>📄 Lista oficial</h3>
     {% if oficial %}
     <p class="peq">Sorteo del {{ oficial.fecha|fecha }} · Gordo <b>{{ oficial.gordo }}</b> · reintegro <b>{{ oficial.reintegro }}</b></p>
-    {% if cuantos.pendientes %}<p class="peq muted">Pendientes: {{ a_confirmar_premio }} con premio, {{ a_confirmar - a_confirmar_premio }} sin premio
-.</p>{% endif %}
+    {% if cuantos.pendientes %}<p class="peq muted">Pendientes: {{ a_confirmar_premio }} con premio, {{ a_confirmar - a_confirmar_premio }} sin premio.</p>{% endif %}
     {% if cuantos.difieren %}<p class="peq"><a href="{{ url_for('comprobar_sorteo', ver='difieren') }}">⚠️ {{ cuantos.difieren }} no coincide{{ 'n' if cuantos.difieren != 1 }} con lo que pusiste</a></p>{% endif %}
     {% if a_confirmar %}
     <form method="post" action="{{ url_for('confirmar_lista') }}"
