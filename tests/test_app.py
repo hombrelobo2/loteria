@@ -496,6 +496,22 @@ def test_buscador_en_mis_numeros_y_me_comparten():
     assert "[hidden] { display: none !important; }" in css
 
 
+def test_desplegable_de_contactos():
+    """El desplegable lo monta app.js con las opciones de la página: tienen que ir todas, también con nombre puesto."""
+    app = create_app({"DATA_DIR": tempfile.mkdtemp(), "PASSWORD": "s", "SECRET_KEY": "x", "TESTING": True})
+    c = app.test_client()
+    tok = _csrf(c.get("/entrar").text)
+    c.post("/entrar", data={"_csrf": tok, "usuario": "admin", "clave": "s"})
+    tok = _csrf(c.get("/ajustes").text)
+    c.post("/conmigo/nuevo", data={"_csrf": tok, "numero": "1", "persona": "Ana", "telefono": "600111222", "importe": "5"})
+    r = c.post("/conmigo/nuevo", data={"_csrf": tok, "numero": "2", "persona": "Luis", "importe": "5"})
+    c.post("/mios/nuevo", data={"_csrf": tok, "numero": "3", "importe": "20"})
+    for url in ("/conmigo/nuevo", r.headers["Location"] + "/editar", "/mios/1"):
+        html = c.get(url).text
+        assert "data-persona" in html and '<option value="Luis" data-tel="">' in html
+        assert '<option value="Ana" data-tel="600111222">' in html
+
+
 if __name__ == "__main__":
     test_utilidades()
     test_flujo_completo()
@@ -507,4 +523,5 @@ if __name__ == "__main__":
     test_comprobar_y_resumen_total()
     test_archivar_y_eliminar_sorteo_con_copia()
     test_buscador_en_mis_numeros_y_me_comparten()
+    test_desplegable_de_contactos()
     print("✅ Todo bien")
