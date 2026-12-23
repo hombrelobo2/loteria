@@ -19,12 +19,14 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template, 
 from . import copias
 from . import seguridad as SEG
 from . import db as D
+from . import lista_oficial as LO
 from . import telegram
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "https://github.com/hombrelobo2/loteria"
 FOTO_EXT = {"jpg", "jpeg", "png", "webp", "gif", "heic", "heif"}
 FRASE_BORRAR = "BORRAR SORTEO"
+MAX_PDF_LISTA = 5 * 1024 * 1024
 ESTADOS_EXTRA = {"pendiente": "pendiente", "tocado": "¡tocado!", "no": "no tocó"}
 # En las listas el chip 🧺 dice «premio asociado» mientras no se sabe si ha tocado
 CHIP_EXTRA = {"pendiente": "premio asociado", "tocado": "premio asociado: ¡tocado!", "no": "premio asociado: no tocó"}
@@ -1036,7 +1038,8 @@ def create_app(test_config=None):
         telegram.enviar_en_segundo_plano(a["telegram_token"], a["telegram_chats"], "\n".join(lineas))
 
     # ---------------------------------------------------------------- 1.3.0 · comprobar el sorteo
-    FILTROS_COMPROBAR = {"pendientes": "Pendientes", "comprobados": "Comprobados", "premio": "Con premio", "todos": "Todos"}
+    FILTROS_COMPROBAR = {"pendientes": "Pendientes", "comprobados": "Comprobados", "premio": "Con premio",
+                         "difieren": "No coinciden", "todos": "Todos"}
 
     @app.get("/comprobar")
     def comprobar_sorteo():
@@ -1047,15 +1050,81 @@ def create_app(test_config=None):
         cuantos = {"pendientes": sum(1 for n in lista if not n["comprobado_en"]),
                    "comprobados": sum(1 for n in lista if n["comprobado_en"]),
                    "premio": sum(1 for n in lista if n["premio_decimo_cent"]),
+                   "difieren": sum(1 for n in lista if n["difiere"]),
                    "todos": len(lista)}
         filtro = {"pendientes": lambda n: not n["comprobado_en"], "comprobados": lambda n: n["comprobado_en"],
-                  "premio": lambda n: n["premio_decimo_cent"], "todos": lambda n: True}[ver]
+                  "premio": lambda n: n["premio_decimo_cent"], "difieren": lambda n: n["difiere"],
+                  "todos": lambda n: True}[ver]
         uno = bool(request.args.get("uno"))
         pendientes = [n for n in lista if not n["comprobado_en"]]
+        a_confirmar = [n for n in pendientes if not n["difiere"]]
         return render_template("comprobar.html", lista=[n for n in lista if filtro(n)], ver=ver, cuantos=cuantos,
+                               oficial=D.lista_oficial(s), a_confirmar=len(a_confirmar),
+                               a_confirmar_premio=sum(1 for n in a_confirmar if n["detectado_cent"]),
                                filtros=FILTROS_COMPROBAR, uno=uno, actual=pendientes[0] if pendientes else None,
                                total_premio=sum(n["premio_cent"] for n in lista),
                                total_premio_neto=sum(n["premio_neto_cent"] for n in lista))
+
+    # ---------------------------------------------------------------- 1.4.0 · lista oficial en PDF
+    @app.post("/comprobar/lista")
+    def subir_lista():
+        s = sorteo()
+        defecto = url_for("comprobar_sorteo")
+        fichero = request.files.get("lista")
+        try:
+            if not fichero or not fichero.filename:
+                raise LO.ListaNoValida("Elige el PDF de la lista oficial.")
+            if s["precio_decimo_cent"] != LO.PRECIO_DECIMO_CENT:
+                raise LO.ListaNoValida("La lista oficial es para décimos de 20 € y en este sorteo el décimo es de "
+                                       f"{euros(s['precio_decimo_cent'])}. Apunta los premios a mano.")
+            datos = fichero.read(MAX_PDF_LISTA + 1)
+            if len(datos) > MAX_PDF_LISTA:
+                raise LO.ListaNoValida("Ese archivo pasa de 5 MB: no es la lista oficial.")
+            lista = LO.leer_lista(LO.texto_de_pdf(datos))
+            fecha = app.jinja_env.filters["fecha"]
+            if not s["fecha"]:
+                raise LO.ListaNoValida(f"La lista es del {fecha(lista['fecha'])} y este sorteo no tiene fecha. "
+                                       "Ponla en Ajustes y vuelve a subir el PDF.")
+            if lista["fecha"] != s["fecha"]:
+                raise LO.ListaNoValida(f"La lista es del {fecha(lista['fecha'])} y el sorteo «{s['nombre']}» es del "
+                                       f"{fecha(s['fecha'])}. Si la fecha del sorteo está mal, cámbiala en Ajustes.")
+        except LO.ListaNoValida as e:
+            flash(str(e), "error")
+            return volver(defecto)
+        D.guardar_lista_oficial(s["id"], lista)
+        D.get_db().commit()
+        flash("📄 Lista oficial cargada. Revisa lo detectado y confirma.", "ok")
+        return volver(defecto)
+
+    @app.post("/comprobar/lista/confirmar")
+    def confirmar_lista():
+        s = sorteo()
+        defecto = url_for("comprobar_sorteo")
+        if not D.lista_oficial(s):
+            flash("No hay ninguna lista oficial cargada.", "error")
+            return volver(defecto)
+        db = D.get_db()
+        antes = D.premios(s["id"])
+        hechos = [n for n in D.lista_comprobacion(s) if not n["comprobado_en"] and not n["difiere"]]
+        for n in hechos:
+            if n["detectado_cent"]:
+                db.execute("INSERT INTO premiados (sorteo_id, numero, premio_decimo_cent) VALUES (?, ?, ?) "
+                           "ON CONFLICT(sorteo_id, numero) DO UPDATE SET premio_decimo_cent=excluded.premio_decimo_cent",
+                           (s["id"], n["numero"], n["detectado_cent"]))
+            D.marcar_comprobado(s["id"], n["numero"])
+        db.commit()
+        avisar_premios(s, antes)
+        flash(f"✅ {len(hechos)} número{'s' if len(hechos) != 1 else ''} comprobado{'s' if len(hechos) != 1 else ''} "
+              "con la lista oficial.", "ok")
+        return volver(defecto)
+
+    @app.post("/comprobar/lista/quitar")
+    def quitar_lista():
+        db = D.get_db()
+        db.execute("DELETE FROM listas_oficiales WHERE sorteo_id=?", (sorteo()["id"],))
+        db.commit()
+        flash("Lista oficial quitada. Los premios confirmados se quedan.", "info")
+        return volver(url_for("comprobar_sorteo"))
 
     @app.post("/comprobar/<numero>")
     def comprobar_numero(numero):
